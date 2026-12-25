@@ -1,0 +1,15 @@
+.env
+.venv/
+.pytest_cache/
+__pycache__/
+*.egg-info/
+
+
+# editor backup strays
+*.save
+
+# voice run transcripts
+logs/
+
+# call recordings sit beside the run logs
+*.wav

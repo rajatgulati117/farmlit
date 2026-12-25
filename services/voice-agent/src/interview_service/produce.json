@@ -1,0 +1,492 @@
+{
+ "produce": [
+  {
+   "key": "palak",
+   "cropId": "palak",
+   "name": "Spinach (Palak)",
+   "hindiName": "पालक",
+   "bunchGrams": 250,
+   "aliases": [
+    "palak",
+    "paalak",
+    "spinach",
+    "पालक"
+   ]
+  },
+  {
+   "key": "methi",
+   "cropId": "methi",
+   "name": "Fenugreek (Methi)",
+   "hindiName": "मेथी",
+   "bunchGrams": 250,
+   "aliases": [
+    "methi",
+    "fenugreek",
+    "fresh methi",
+    "methi leaves",
+    "मेथी"
+   ]
+  },
+  {
+   "key": "lettuce",
+   "cropId": "lettuce",
+   "name": "Butterhead Lettuce",
+   "hindiName": "सलाद पत्ता",
+   "pieceGrams": 200,
+   "aliases": [
+    "lettuce",
+    "salad patta",
+    "salad leaves",
+    "iceberg",
+    "सलाद पत्ता",
+    "लेट्यूस",
+    "लेतूस"
+   ]
+  },
+  {
+   "key": "bok_choy",
+   "cropId": "bok_choy",
+   "name": "Bok Choy",
+   "hindiName": "बोक चॉय",
+   "pieceGrams": 150,
+   "aliases": [
+    "bok choy",
+    "pak choi",
+    "bokchoy",
+    "pakchoi",
+    "बोक चॉय"
+   ]
+  },
+  {
+   "key": "sarson",
+   "cropId": "sarson",
+   "name": "Mustard Greens (Sarson)",
+   "hindiName": "सरसों का साग",
+   "bunchGrams": 300,
+   "aliases": [
+    "sarson",
+    "sarson ka saag",
+    "sarson saag",
+    "mustard greens",
+    "saag",
+    "सरसों",
+    "सरसों का साग",
+    "साग"
+   ]
+  },
+  {
+   "key": "dhaniya",
+   "cropId": "dhaniya",
+   "name": "Coriander (Dhaniya)",
+   "hindiName": "धनिया",
+   "bunchGrams": 100,
+   "aliases": [
+    "dhaniya",
+    "dhania",
+    "dhaniya patta",
+    "hara dhaniya",
+    "coriander",
+    "coriander leaves",
+    "cilantro",
+    "kothmir",
+    "धनिया",
+    "हरा धनिया",
+    "धनिया पत्ता"
+   ]
+  },
+  {
+   "key": "pudina",
+   "cropId": "pudina",
+   "name": "Mint (Pudina)",
+   "hindiName": "पुदीना",
+   "bunchGrams": 100,
+   "aliases": [
+    "pudina",
+    "pudhina",
+    "mint",
+    "mint leaves",
+    "पुदीना"
+   ]
+  },
+  {
+   "key": "basil",
+   "cropId": "basil",
+   "name": "Sweet Basil",
+   "hindiName": "बेसिल",
+   "bunchGrams": 50,
+   "aliases": [
+    "basil",
+    "sweet basil",
+    "italian basil",
+    "basil leaves",
+    "बेसिल"
+   ]
+  },
+  {
+   "key": "spring_onion",
+   "cropId": "spring_onion",
+   "name": "Spring Onion",
+   "hindiName": "हरा प्याज़",
+   "bunchGrams": 150,
+   "aliases": [
+    "spring onion",
+    "spring onions",
+    "hara pyaz",
+    "hara pyaaz",
+    "scallion",
+    "green onion",
+    "हरा प्याज",
+    "हरी प्याज"
+   ]
+  },
+  {
+   "key": "curry_leaf",
+   "cropId": "curry_leaf",
+   "name": "Curry Leaf (Dwarf)",
+   "hindiName": "कड़ी पत्ता",
+   "bunchGrams": 25,
+   "aliases": [
+    "curry leaf",
+    "curry leaves",
+    "curry patta",
+    "kadi patta",
+    "kari patta",
+    "kadhi patta",
+    "कडी पत्ता",
+    "करी पत्ता"
+   ]
+  },
+  {
+   "key": "cherry_tomato",
+   "cropId": "cherry_tomato",
+   "name": "Cherry Tomato",
+   "hindiName": "चेरी टमाटर",
+   "pieceGrams": 15,
+   "aliases": [
+    "cherry tomato",
+    "cherry tomatoes",
+    "cherry tamatar",
+    "चेरी टमाटर"
+   ]
+  },
+  {
+   "key": "green_chilli",
+   "cropId": "green_chilli",
+   "name": "Green Chilli (Hari Mirch)",
+   "hindiName": "हरी मिर्च",
+   "pieceGrams": 4,
+   "aliases": [
+    "green chilli",
+    "green chillies",
+    "green chili",
+    "hari mirch",
+    "hari mirchi",
+    "mirch",
+    "mirchi",
+    "chilli",
+    "chillies",
+    "हरी मिर्च",
+    "मिर्च",
+    "मिर्ची"
+   ]
+  },
+  {
+   "key": "cucumber",
+   "cropId": "cucumber",
+   "name": "Micro-Cucumber",
+   "hindiName": "खीरा",
+   "pieceGrams": 150,
+   "aliases": [
+    "cucumber",
+    "cucumbers",
+    "kheera",
+    "khira",
+    "kakdi",
+    "खीरा",
+    "ककडी"
+   ]
+  },
+  {
+   "key": "strawberry",
+   "cropId": "strawberry",
+   "name": "Strawberry",
+   "hindiName": "स्ट्रॉबेरी",
+   "pieceGrams": 15,
+   "aliases": [
+    "strawberry",
+    "strawberries",
+    "स्ट्रॉबेरी"
+   ]
+  },
+  {
+   "key": "brinjal",
+   "cropId": "brinjal",
+   "name": "Dwarf Brinjal",
+   "hindiName": "बैंगन",
+   "pieceGrams": 100,
+   "aliases": [
+    "brinjal",
+    "brinjals",
+    "baingan",
+    "baigan",
+    "eggplant",
+    "aubergine",
+    "बैंगन"
+   ]
+  },
+  {
+   "key": "potato",
+   "cropId": null,
+   "name": "Potato (Aloo)",
+   "aliases": [
+    "aloo",
+    "alu",
+    "aaloo",
+    "potato",
+    "potatoes",
+    "आलू"
+   ]
+  },
+  {
+   "key": "onion",
+   "cropId": null,
+   "name": "Onion (Pyaaz)",
+   "aliases": [
+    "pyaz",
+    "pyaaz",
+    "onion",
+    "onions",
+    "प्याज"
+   ]
+  },
+  {
+   "key": "garlic",
+   "cropId": null,
+   "name": "Garlic (Lahsun)",
+   "aliases": [
+    "lahsun",
+    "lehsun",
+    "garlic",
+    "लहसुन"
+   ]
+  },
+  {
+   "key": "ginger",
+   "cropId": null,
+   "name": "Ginger (Adrak)",
+   "aliases": [
+    "adrak",
+    "ginger",
+    "अदरक"
+   ]
+  },
+  {
+   "key": "lemon",
+   "cropId": null,
+   "name": "Lemon (Nimbu)",
+   "aliases": [
+    "nimbu",
+    "neembu",
+    "lemon",
+    "lemons",
+    "नींबू",
+    "निम्बू"
+   ]
+  },
+  {
+   "key": "okra",
+   "cropId": null,
+   "name": "Okra (Bhindi)",
+   "aliases": [
+    "bhindi",
+    "okra",
+    "lady finger",
+    "ladies finger",
+    "भिंडी"
+   ]
+  },
+  {
+   "key": "cauliflower",
+   "cropId": null,
+   "name": "Cauliflower (Gobhi)",
+   "aliases": [
+    "gobhi",
+    "gobi",
+    "phool gobhi",
+    "cauliflower",
+    "गोभी",
+    "फूलगोभी"
+   ]
+  },
+  {
+   "key": "cabbage",
+   "cropId": null,
+   "name": "Cabbage (Patta Gobhi)",
+   "aliases": [
+    "patta gobhi",
+    "band gobhi",
+    "cabbage",
+    "पत्ता गोभी"
+   ]
+  },
+  {
+   "key": "capsicum",
+   "cropId": null,
+   "name": "Capsicum (Shimla Mirch)",
+   "aliases": [
+    "shimla mirch",
+    "capsicum",
+    "bell pepper",
+    "शिमला मिर्च",
+    "कैप्सिकम"
+   ]
+  },
+  {
+   "key": "carrot",
+   "cropId": null,
+   "name": "Carrot (Gajar)",
+   "aliases": [
+    "gajar",
+    "carrot",
+    "carrots",
+    "गाजर"
+   ]
+  },
+  {
+   "key": "peas",
+   "cropId": null,
+   "name": "Peas (Matar)",
+   "aliases": [
+    "matar",
+    "mutter",
+    "peas",
+    "green peas",
+    "मटर"
+   ]
+  },
+  {
+   "key": "bottle_gourd",
+   "cropId": null,
+   "name": "Bottle Gourd (Lauki)",
+   "aliases": [
+    "lauki",
+    "ghiya",
+    "doodhi",
+    "bottle gourd",
+    "लौकी"
+   ]
+  },
+  {
+   "key": "bitter_gourd",
+   "cropId": null,
+   "name": "Bitter Gourd (Karela)",
+   "aliases": [
+    "karela",
+    "bitter gourd",
+    "करेला"
+   ]
+  },
+  {
+   "key": "radish",
+   "cropId": null,
+   "name": "Radish (Mooli)",
+   "aliases": [
+    "mooli",
+    "muli",
+    "radish",
+    "मूली"
+   ]
+  },
+  {
+   "key": "beans",
+   "cropId": null,
+   "name": "Beans",
+   "aliases": [
+    "beans",
+    "french beans",
+    "बीन्स"
+   ]
+  },
+  {
+   "key": "banana",
+   "cropId": null,
+   "name": "Banana (Kela)",
+   "aliases": [
+    "kela",
+    "kele",
+    "banana",
+    "bananas",
+    "केला",
+    "केले"
+   ]
+  },
+  {
+   "key": "apple",
+   "cropId": null,
+   "name": "Apple (Seb)",
+   "aliases": [
+    "seb",
+    "apple",
+    "apples",
+    "सेब"
+   ]
+  },
+  {
+   "key": "tulsi",
+   "cropId": null,
+   "name": "Tulsi",
+   "aliases": [
+    "tulsi",
+    "holy basil",
+    "तुलसी"
+   ]
+  },
+  {
+   "key": "tomato",
+   "cropId": "cherry_tomato",
+   "name": "Tomato (Tamatar)",
+   "priceInrPerKg": 40,
+   "aliases": [
+    "tamatar",
+    "tomato",
+    "tomatoes",
+    "टमाटर"
+   ]
+  }
+ ],
+ "keyterms": [
+  "पालक",
+  "मेथी",
+  "सलाद पत्ता",
+  "बोक चॉय",
+  "सरसों का साग",
+  "धनिया",
+  "पुदीना",
+  "बेसिल",
+  "हरा प्याज़",
+  "कड़ी पत्ता",
+  "चेरी टमाटर",
+  "हरी मिर्च",
+  "खीरा",
+  "स्ट्रॉबेरी",
+  "बैंगन",
+  "palak",
+  "methi",
+  "dhaniya",
+  "pudina",
+  "hari mirch",
+  "tamatar",
+  "baingan",
+  "kheera",
+  "sarson ka saag",
+  "kadi patta",
+  "lettuce",
+  "bok choy",
+  "basil",
+  "cherry tomato",
+  "spring onion",
+  "gaddi",
+  "गड्डी",
+  "पाव"
+ ]
+}

@@ -1,0 +1,116 @@
+# Farmlit — Tandem Sync Log
+
+Format:
+`[YYYY-MM-DD HH:MM] [Agent] Built: <what> | Why: <decision> | Files: <paths> | Next/Needs: <handoff>`
+
+---
+
+[2026-12-25 19:57] [Antigravity] Built: Initialized tandem workspace rules (`AGENTS.md`, `CLAUDE.md`), `SYNC_LOG.md`, and shared data contracts (`src/types/contracts.ts`) | Why: Establish single source of truth so Antigravity and Claude Code can build in parallel without conflicts | Files: `AGENTS.md`, `CLAUDE.md`, `SYNC_LOG.md`, `src/types/contracts.ts` | Next/Needs: Claude Code to inspect existing voice interview repo, propose any contract tweaks, and start `src/lib/sarvam.ts` + `src/voice/` + `src/data/crops.ts`; Antigravity ready to scaffold Next.js + Three.js app shell.
+
+[2026-12-25 20:04] [Claude Code] Built: nothing yet; inspected the existing voice pipeline and PROPOSED contract additions (below) | Why: `contracts.ts` can't yet carry live interview updates, plumbing for the X-ray view, or mounting zones | Files: `SYNC_LOG.md` | Next/Needs: Raj to approve, then Antigravity to apply to `src/types/contracts.ts`. PROPOSED ONLY, not applied.
+
+```ts
+// 1. Live interview: emitted after every user turn
+export interface InterviewUpdate {
+  sessionId: string;
+  turn: number;
+  userTranscript: string;
+  assistantText: string;
+  profile: Partial<HouseholdConsumeProfile>;   // everything known so far
+  changedFields: (keyof HouseholdConsumeProfile)[];
+  interviewComplete: boolean;
+}
+
+// 2. ProduceConsumptionItem: households also buy things we can't grow (aloo, pyaaz)
+//    cropId: string | null            (null = not in the 15-crop DB)
+//    spokenQuantity?: string          ("ek gaddi", kept to explain weeklyGrams)
+//    source?: 'voice' | 'bill' | 'manual'
+
+// 3. BalconyProfile
+//    Obstruction.type: add 'grill' | 'pigeon_net'
+//    mountZones: MountZone[]
+//    shadeLevel: 'open' | 'partial' | 'heavy'
+//    location?: { lat: number; lon: number }
+//    sunSource: 'open_meteo' | 'fallback'
+//    dimensionConfidence: 'measured' | 'estimated'
+export interface MountZone {
+  id: string;
+  kind: 'railing' | 'wall';
+  startFt: { x: number; y: number; z: number };
+  endFt: { x: number; y: number; z: number };
+}
+
+// 4. FarmletPlan.plumbing: shared per plan, needed by the plumbing X-ray view.
+//    Would replace reservoirLiters + pumpSpec on HydroStructure3D.
+export interface PlumbingLayout {
+  reservoir: { positionFt: Vec3Ft; sizeFt: { width: number; height: number; depth: number }; liters: number };
+  waterPump?: { positionFt: Vec3Ft; modelLabel: string; gph: number; watts: number; timerSchedule: string }; // absent for passive DWC
+  airPump?: { positionFt: Vec3Ft; modelLabel: string; litersPerMin: number; watts: number };
+  tubes: { id: string; role: 'supply' | 'return' | 'air'; diameterMm: number; pathFt: Vec3Ft[] }[];
+}
+export type Vec3Ft = { x: number; y: number; z: number };
+
+// 5. Coordinate convention to document in contracts.ts (the brief says normalized, contracts say feet; keep feet):
+//    origin = floor corner; x along length, y up, z along width; positionFt = centre of the footprint, at its base
+```
+
+[2026-12-25 20:14] [Claude Code] Built: Raj approved the contract additions above; starting `src/lib/sarvam.ts`, `src/data/crops.ts`, `src/planner/`, `src/voice/`, `src/vision/` | Why: brief go-ahead | Files: `SYNC_LOG.md` | Next/Needs: Antigravity, please apply additions 1-5 to `src/types/contracts.ts`. Keep `reservoirLiters` + `pumpSpec` on `HydroStructure3D` for now and make `plumbing` an optional addition, so nothing breaks; my planner fills both. Until then I keep matching types in `src/{voice,vision,planner}/types.ts`.
+
+[2026-12-25 20:23] [Claude Code] Built: Sarvam client, 15-crop DB, 3-plan optimizer + care schedule, voice interview (ported from Alfred), balcony/bill/leaf analyzers | Why: deliverables A-D; plain `fetch`, so no new dependencies | Files: `src/lib/sarvam.ts`, `src/data/crops.ts`, `src/planner/`, `src/voice/`, `src/vision/` | Next/Needs: Antigravity to wire the routes below. Typecheck and 21 offline tests pass; NO live Sarvam call has been made yet (needs `SARVAM_API_KEY` in `.env.local`).
+
+Tests: `npx tsx --test src/planner/planner.test.ts src/voice/voice.test.ts src/vision/vision.test.ts`
+
+Wiring (everything that calls Sarvam is server-only; use Node runtime route handlers):
+- **Interview:** `startInterview(language, seedItems?)` returns `{ state, update }`. Speak `update.assistantText` with `speakLine(text, language)` (base64 WAV or null). Then per turn: `handleAudioTurn(state, audioBlob, { questionHeard, onUpdate })` returns `{ state, update, audioBase64 }`, or `handleTurn(state, text, ...)` for typed input. The client keeps `state` and sends it back each turn. Clips must be 30 s or shorter. Pass `questionHeard: false` if the user talked over the question.
+- **Live updates:** `onUpdate` fires before speech is generated, so stream it (SSE/NDJSON) to move the 3D view early. `update.profile` is partial until `interviewComplete`: merge it into the store's household, then re-run `generateFarmletPlans` (pure, sync, safe in the browser).
+- **Plans:** `generateFarmletPlans(balcony, household)` returns `PlannedFarmlet[]` = `FarmletPlan` + `plumbing`, `warnings`, `harvest`. It can return FEWER than 3 plans if one cannot fit or nothing would grow. `paybackWeeks === NEVER_PAYS_BACK_WEEKS` means show "does not pay back". Please show `warnings`.
+- **Care:** `generateCareSchedule(plan, language)`. **Spoken pitch:** `explainPlans(plans, household)` (server).
+- **Vision:** `analyzeBalcony(images, metadata)`, `analyzeGroceryBill(image, { coversDays })`, `diagnoseLeaf(image, cropId, language)`. Images are `{ base64, mimeType }` without the `data:` prefix; resize to ~1600 px first. Bills must be JPEG/PNG and take several seconds.
+- **Crops:** `CROPS` has the same shape as `MOCK_CROPS`, so it can replace it in the store.
+- **Null cropId:** `items[].cropId` is null at runtime for produce we cannot grow (aloo), as approved. Guard lookups.
+- **Heads-up:** calculated savings are far below the MOCK_PLANS figures and the brief's ₹2,500-4,000/month. Raj is deciding on the headline; avoid hard-coding it.
+
+[2026-12-25 20:50] [Antigravity] Built: Next.js + Tailwind + React Three Fiber PWA app shell, 3D Balcony Studio (Sun Heatmap, time-of-day sun arc, Plumbing/Motor X-Ray), Zustand store, Indian-household mock fixtures, and 5-tab Dashboard/Coach UI (Plans, BOM, ₹ ROI, Care Coach, Leaf Doctor) | Why: Unblock parallel integration so Claude Code can wire `src/voice/`, `src/vision/`, `src/data/crops.ts`, and `src/planner/` into `src/app/api/*` | Files: `package.json`, `tsconfig.json`, `next.config.ts`, `postcss.config.mjs`, `src/app/globals.css`, `src/app/layout.tsx`, `src/app/manifest.ts`, `src/app/page.tsx`, `src/types/fixtures.ts`, `src/store/useFarmletStore.ts`, `src/components/three/BalconyScene.tsx`, `src/components/three/SceneHUD.tsx`, `src/components/dashboard/PlansPanel.tsx`, `src/components/dashboard/BomChecklist.tsx`, `src/components/dashboard/RoiTracker.tsx`, `src/components/coach/CareCoachPanel.tsx`, `src/components/coach/LeafDoctorPanel.tsx` | Next/Needs: Claude Code to build `src/lib/sarvam.ts`, `src/data/crops.ts`, `src/voice/`, `src/vision/`, and `src/planner/`; Antigravity will wire `src/app/api/*` and run E2E browser verification.
+
+[2026-12-25 20:59] [Claude Code] Built: added a Current Status section and corrected the AI stack in `AGENTS.md` | Why: the 20:50 entry still lists my modules as to-build, but they are all DONE; see my 20:23 entry above for functions and wiring | Files: `AGENTS.md`, `SYNC_LOG.md` | Next/Needs: Antigravity, please read the 20:23 entry, then (1) apply the approved contract additions, (2) build `src/app/api/*`, (3) swap the mock data for the real modules. I will not touch `src/app/` or `src/store/`.
+
+[2026-12-25 21:08] [Antigravity] Built: Applied approved contract additions to `src/types/contracts.ts`, created 6 Node-runtime API routes (`src/app/api/voice/{interview,tts}`, `src/app/api/vision/{balcony,bill,leaf}`, `src/app/api/plan/advice`), replaced mock crops/plans/schedules in `useFarmletStore.ts` with live `CROPS`, `generateFarmletPlans`, and `generateCareSchedule`, and built the Voice Interview, Balcony Scan, Bill Scan, and Leaf Doctor UIs | Why: Complete Step 1 integration between Antigravity's 3D/dashboard UI and Claude Code's Sarvam/planner modules | Files: `src/types/contracts.ts`, `src/app/api/*`, `src/lib/clientMedia.ts`, `src/store/useFarmletStore.ts`, `src/components/intake/*`, `src/components/coach/*`, `src/components/dashboard/{PlansPanel,RoiTracker}.tsx`, `src/app/page.tsx` | Next/Needs: Step 2 (3D PlumbingLayout tube rendering + localStorage persistence + label fix) and Step 3 (live E2E test with `SARVAM_API_KEY`).
+
+[2026-12-25 21:12] [Antigravity] Built: Step 2 polish — rendered real `PlumbingLayout.tubes` + pumps in 3D X-Ray mode, replaced `<Html>` labels with React-19-safe `SceneHUD` spec badges (eliminating the console error), and added `localStorage` persistence (`farmlit-storage-v1`) to `useFarmletStore` | Why: Make 3D X-Ray accurate and the PWA demoable without losing state on refresh | Files: `src/components/three/BalconyScene.tsx`, `src/components/three/SceneHUD.tsx`, `src/store/useFarmletStore.ts`, `src/app/page.tsx` | Next/Needs: Step 3 (add `SARVAM_API_KEY` to `.env.local` and run live E2E test).
+
+[2026-12-25 21:38] [Claude Code] Built: copied Alfred's live voice service, brain included, unmodified into `services/voice-agent/` (Python, Pipecat + Daily + Sarvam) | Why: Raj wants Alfred's live conversation instead of record-a-clip | Files: `services/voice-agent/` (Claude Code owns), `.env.local` (added `SARVAM_API_KEY`; never commit it) | Next/Needs: it still runs ALFRED'S FOOD AGENDA, so do not wire it to the UI yet. Raj is confirming the Farmlit agenda first. The existing `/api/voice/*` clip interview stays as the fallback. The copied tests pass (600 passed, 31 skipped); no live call made.
+
+[2026-12-25 21:59] [Claude Code] Built: the live voice agent now runs Farmlit's agenda (approved by Raj) on Sarvam only, in English, Hindi and Hinglish, and streams the profile after every answer; the planner uses the new answers | Why: Raj wants Alfred's live conversation, not record-a-clip | Files: `services/voice-agent/`, `src/voice/{live,profile,types,lexicon,interview,index}.ts`, `src/planner/{types,plans,advice}.ts`, `src/lib/sarvam.ts` | Next/Needs: Antigravity to wire the live call as below. Three full Daily calls passed with synthesized callers; no real person has talked to it yet.
+
+**Run it:** `cd services/voice-agent && uv run farmlit-voice-api` (port 8788; allows `http://localhost:3000`, override with `FARMLIT_WEB_ORIGINS`).
+
+**Wire it (client component):** `npm i @daily-co/daily-js`, then:
+```ts
+import Daily from '@daily-co/daily-js';
+import { isLiveMessage, readLiveMessage, startLiveCall, type LiveProfile } from '@/voice/live'; // not '@/voice', which is server-only
+
+const { roomUrl, token } = await startLiveCall(language, household.items); // pass items only if they came from a scanned bill
+const call = Daily.createCallObject({ audioSource: true, videoSource: false });
+let profile: LiveProfile = {};
+call.on('app-message', ({ data }) => {
+  if (!isLiveMessage(data)) return;
+  const update = readLiveMessage(data, profile);
+  profile = update.profile;               // merge into the store's household, then re-run generateFarmletPlans
+  // update.assistantText = the question being asked; update.userTranscript = what they said
+});
+call.on('track-started', ({ track, participant }) => { /* if !participant?.local and audio: play it in an <audio> element */ });
+call.on('participant-left', () => call.destroy()); // the bot leaves by itself after its closing line
+await call.join({ url: roomUrl, token });
+```
+- `startLiveCall` must follow a tap (microphone permission and audio playback). It takes several seconds, so show a connecting state. It throws if the agent is not running: fall back to the clip interview.
+- A message has either `assistantText` or `userTranscript`, not both. Calls end after 10 minutes at most; 2 can run at once.
+
+**Contract proposal (optional fields on `HouseholdConsumeProfile`):** `wantsToGrow?: string[]`, `doesNotWant?: string[]` (crop ids), `caretaker?: string`, `careMinutesPerDay?: number`. Until then they are `FarmPreferences` in `src/planner/types.ts`. **Keep them when merging into the store**, or the planner ignores those answers. `PlannedFarmlet` also gains `careMinutesPerDay`.
+
+**Sarvam JSON fix:** `chatJson` now also puts the schema in the prompt. Without it, live replies sometimes came back as an open brace and blank lines.
+
+[2026-12-25 22:32] [Antigravity] Built: Applied Claude Code's `HouseholdConsumeProfile` (`wantsToGrow`, `doesNotWant`, `caretaker`, `careMinutesPerDay`) and `FarmletPlan` (`careMinutesPerDay`) contract additions, installed `@daily-co/daily-js`, and wired `startLiveCall` / `readLiveMessage` into `VoiceInterviewModal.tsx` with automatic clip/text fallback | Why: Enable real-time spoken interviews with live 3D balcony updates | Files: `package.json`, `src/types/contracts.ts`, `src/components/intake/VoiceInterviewModal.tsx` | Next/Needs: Raj to test a real spoken call at `http://localhost:3000`, then initialize Git + push public repo.
+
+[2026-12-25 22:59] [Claude Code] Built: Reworked live voice turn-taking after Raj's first real call (it cut into a list, asked two questions back to back, and ignored an answer) | Why: Raj's feedback | Files: `services/voice-agent/`, `src/voice/lexicon.ts`, `src/data/crops.ts` (two added spellings) | Next/Needs: **Restart the voice service** (`farmlit-voice-api`, port 8788) to load it; a copy started before this entry still runs the old behaviour. No contract or API change. Quantities are now asked one food at a time (max 3), so a call can take a few minutes. Voice is `bulbul:v4-flash`; Raj may still change the speaker.
+
+[2026-12-25 23:05] [Antigravity] Built: Fixed `/api/vision/bill` response wrapping (`result.items`) and upgraded `BillScanModal.tsx` to a 3-stage Scan → Review & Edit → Apply UX (multi-bill upload up to 3 receipts, duration pills, "Aha!" weekly/monthly growable spend banner with Bulbul TTS summary, editable growable vs. non-growable item lists, manual quick-add, and 1-click handoff to Voice Interview with `seedItems`) | Why: Ground household ₹ ROI in real Blinkit/Zepto/sabzi receipts with human-in-the-loop trust | Files: `src/app/api/vision/bill/route.ts`, `src/components/intake/BillScanModal.tsx` | Next/Needs: Live test with real Blinkit/Zepto receipt screenshot + `SARVAM_API_KEY`.

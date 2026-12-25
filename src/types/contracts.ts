@@ -1,0 +1,233 @@
+export type SunExposure = 'full' | 'partial' | 'low';
+export type CompassDirection = 'N' | 'NE' | 'E' | 'SE' | 'S' | 'SW' | 'W' | 'NW';
+export type HydroSystemType = 'dwc' | 'vertical_tower' | 'nft' | 'dutch_bucket';
+export type CropCategory = 'leafy_green' | 'herb' | 'fruiting';
+export type FrequencyType = 'daily' | 'few_times_week' | 'weekly' | 'occasional';
+export type LanguagePreference = 'en' | 'hi' | 'hinglish';
+
+export interface SunZone {
+  id: string;
+  label: string;
+  exposure: SunExposure;
+  estimatedSunHours: number;
+  /** Normalized 0..1 bounds within balcony floor */
+  bounds: { x: number; z: number; width: number; depth: number };
+}
+
+export type ShadeLevel = 'open' | 'partial' | 'heavy';
+
+/** Coordinate convention: origin = floor corner; x along length, y up, z along width; positionFt = centre of footprint at its base. */
+export interface Vec3Ft {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface MountZone {
+  id: string;
+  kind: 'railing' | 'wall';
+  startFt: Vec3Ft;
+  endFt: Vec3Ft;
+}
+
+export interface Obstruction {
+  type: 'ac_unit' | 'door_swing' | 'drain' | 'railing' | 'pillar' | 'grill' | 'pigeon_net' | 'other';
+  label: string;
+  bounds: { x: number; z: number; width: number; depth: number };
+}
+
+export interface BalconyProfile {
+  id: string;
+  dimensionsFt: {
+    length: number;
+    width: number;
+    height: number;
+  };
+  usableAreaSqFt: number;
+  compassDirection: CompassDirection;
+  avgDailySunHours: number;
+  hasOverhang: boolean;
+  hasRailingMount: boolean;
+  hasPowerOutletNearby: boolean;
+  sunZones: SunZone[];
+  obstructions: Obstruction[];
+  notes: string[];
+  mountZones?: MountZone[];
+  shadeLevel?: ShadeLevel;
+  location?: { lat: number; lon: number };
+  sunSource?: 'open_meteo' | 'fallback';
+  dimensionConfidence?: 'measured' | 'estimated';
+}
+
+export interface ProduceConsumptionItem {
+  /** null for household produce we cannot grow in a balcony hydro setup (e.g., aloo, pyaaz) */
+  cropId: string | null;
+  cropName: string;
+  frequency: FrequencyType;
+  /** Approximate weekly household consumption in grams */
+  weeklyGrams: number;
+  /** Current approximate spend in INR per week */
+  weeklySpendInr?: number;
+  spokenQuantity?: string;
+  source?: 'voice' | 'bill' | 'manual';
+}
+
+export interface HouseholdConsumeProfile {
+  householdSize: number;
+  preferredLanguage: LanguagePreference;
+  experienceLevel: 'beginner' | 'diy_comfortable' | 'experienced';
+  monthlyBudgetCapInr: number;
+  items: ProduceConsumptionItem[];
+  interviewComplete: boolean;
+  transcriptSummary?: string;
+  wantsToGrow?: string[];
+  doesNotWant?: string[];
+  caretaker?: string;
+  careMinutesPerDay?: number;
+}
+
+export interface InterviewUpdate {
+  sessionId: string;
+  turn: number;
+  userTranscript: string;
+  assistantText: string;
+  profile: Partial<HouseholdConsumeProfile>;
+  changedFields: (keyof HouseholdConsumeProfile)[];
+  interviewComplete: boolean;
+}
+
+export interface CropSpec {
+  id: string;
+  name: string;
+  hindiName: string;
+  category: CropCategory;
+  sunlightNeeded: SunExposure;
+  recommendedSystem: HydroSystemType;
+  daysToFirstHarvest: number;
+  yieldGramsPerPodPerMonth: number;
+  avgMarketPriceInrPerKg: number;
+  ecRange: [number, number];
+  phRange: [number, number];
+  spacingCm: number;
+  visual: {
+    colorHex: string;
+    canopyHeightCm: number;
+    style: 'leafy_rosette' | 'herb_bush' | 'vine_fruit' | 'upright_stalk';
+  };
+}
+
+export interface PlantPlacement3D {
+  podId: string;
+  cropId: string;
+  /** Coordinates in feet relative to balcony origin (0,0,0) */
+  positionFt: { x: number; y: number; z: number };
+  sunZoneId: string;
+}
+
+export interface HydroStructure3D {
+  id: string;
+  systemType: HydroSystemType;
+  label: string;
+  positionFt: { x: number; y: number; z: number };
+  sizeFt: { width: number; height: number; depth: number };
+  podCount: number;
+  reservoirLiters: number;
+  pumpSpec: {
+    modelLabel: string;
+    gph: number;
+    watts: number;
+    timerSchedule: string;
+  };
+}
+
+export interface BomItem {
+  name: string;
+  quantity: string;
+  estimatedCostInr: number;
+  category: 'structure' | 'plumbing_motor' | 'nutrients_media' | 'seeds';
+}
+
+export interface PlumbingLayout {
+  reservoir: {
+    positionFt: Vec3Ft;
+    sizeFt: { width: number; height: number; depth: number };
+    liters: number;
+  };
+  /** Absent for passive DWC crates */
+  waterPump?: {
+    positionFt: Vec3Ft;
+    modelLabel: string;
+    gph: number;
+    watts: number;
+    timerSchedule: string;
+  };
+  airPump?: {
+    positionFt: Vec3Ft;
+    modelLabel: string;
+    litersPerMin: number;
+    watts: number;
+  };
+  tubes: {
+    id: string;
+    role: 'supply' | 'return' | 'air';
+    diameterMm: number;
+    pathFt: Vec3Ft[];
+  }[];
+}
+
+export interface FarmletPlan {
+  id: 'budget_diy' | 'vertical_tower' | 'automated_nft';
+  title: string;
+  tagline: string;
+  primarySystem: HydroSystemType;
+  structures: HydroStructure3D[];
+  placements: PlantPlacement3D[];
+  bom: BomItem[];
+  economics: {
+    setupCostInr: number;
+    monthlyElectricityAndNutrientInr: number;
+    monthlyGrossSavingsInr: number;
+    monthlyNetSavingsInr: number;
+    annualNetSavingsInr: number;
+    paybackWeeks: number;
+  };
+  /** Estimated % of household's target produce covered */
+  coveragePercent: number;
+  plumbing?: PlumbingLayout;
+  warnings?: string[];
+  careMinutesPerDay?: number;
+  harvest?: {
+    cropId: string;
+    pods: number;
+    monthlyGrams: number;
+    usedGrams: number;
+    monthlySavingsInr: number;
+  }[];
+}
+
+export interface CareTask {
+  id: string;
+  week: number;
+  day: number;
+  title: string;
+  category: 'setup' | 'nutrients' | 'water_ph_ec' | 'pruning' | 'harvest';
+  instructions: string;
+  /** Concise vernacular-friendly script for Bulbul TTS walkthrough */
+  voiceScript: string;
+  estimatedMinutes: number;
+}
+
+export interface CareSchedule {
+  planId: FarmletPlan['id'];
+  totalWeeks: number;
+  tasks: CareTask[];
+}
+
+export interface LeafDiagnosis {
+  cropId?: string;
+  status: 'healthy' | 'nutrient_deficiency' | 'light_stress' | 'pest_or_rot' | 'unclear';
+  summary: string;
+  probableCause: string;
+  immediateAction: string;
+  voiceScript: string;
+}
