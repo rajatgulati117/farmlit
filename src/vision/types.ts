@@ -1,4 +1,4 @@
-import type { BalconyProfile, CompassDirection } from '@/types/contracts';
+import type { BalconyProfile, CompassDirection, Obstruction } from '@/types/contracts';
 
 /** Approved additions, kept here until `contracts.ts` has them (see SYNC_LOG.md). */
 export interface MountZone {
@@ -9,7 +9,14 @@ export interface MountZone {
 }
 export type ShadeLevel = 'open' | 'partial' | 'heavy';
 
+/** Proposed for `Obstruction` in contracts.ts (see SYNC_LOG.md). */
+export interface ScannedObstruction extends Obstruction {
+  /** Lowest and highest points above the floor. Missing means it stands on the floor. */
+  heightFt?: { from: number; to: number };
+}
+
 export interface ScannedBalcony extends BalconyProfile {
+  obstructions: ScannedObstruction[];
   mountZones: MountZone[];
   shadeLevel: ShadeLevel;
   location?: { lat: number; lon: number };

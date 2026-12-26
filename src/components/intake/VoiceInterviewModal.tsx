@@ -14,9 +14,10 @@ import {
   Loader2,
   MessageSquare,
 } from 'lucide-react';
-import type { LanguagePreference } from '@/types/contracts';
+import type { VoiceLanguage } from '@/types/contracts';
 import type { InterviewState, InterviewUpdate } from '@/voice/types';
 import {
+  appLanguage,
   isLiveMessage,
   readLiveMessage,
   startLiveCall,
@@ -33,11 +34,26 @@ interface TranscriptLine {
   text: string;
 }
 
+const VOICE_LANGUAGES: { code: VoiceLanguage; label: string }[] = [
+  { code: 'hinglish', label: 'Hinglish' },
+  { code: 'hi', label: 'हिन्दी (Hindi)' },
+  { code: 'en', label: 'English' },
+  { code: 'bn', label: 'বাংলা (Bengali)' },
+  { code: 'ta', label: 'தமிழ் (Tamil)' },
+  { code: 'te', label: 'తెలుగు (Telugu)' },
+  { code: 'mr', label: 'मराठी (Marathi)' },
+  { code: 'gu', label: 'ગુજરાતી (Gujarati)' },
+  { code: 'kn', label: 'ಕನ್ನಡ (Kannada)' },
+  { code: 'ml', label: 'മലയാളം (Malayalam)' },
+  { code: 'pa', label: 'ਪੰਜਾਬੀ (Punjabi)' },
+  { code: 'or', label: 'ଓଡ଼ିଆ (Odia)' },
+];
+
 export function VoiceInterviewModal() {
   const { activeModal, setActiveModal, household, mergeHouseholdProfile } =
     useFarmletStore();
 
-  const [language, setLanguage] = useState<LanguagePreference>(
+  const [language, setLanguage] = useState<VoiceLanguage>(
     household.preferredLanguage
   );
   const [mode, setMode] = useState<InterviewMode>('live');
@@ -79,7 +95,8 @@ export function VoiceInterviewModal() {
     }
   };
 
-  const startClipSession = async (lang: LanguagePreference) => {
+  const startClipSession = async (lang: VoiceLanguage) => {
+    const clipLang = appLanguage(lang);
     setIsLoading(true);
     setError(null);
     stopSpeaking();
@@ -90,7 +107,7 @@ export function VoiceInterviewModal() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'start',
-          language: lang,
+          language: clipLang,
           seedItems: billSeed,
         }),
       });
@@ -104,7 +121,7 @@ export function VoiceInterviewModal() {
         throw new Error(data.error ?? 'Could not start interview.');
       }
       setInterviewState(data.state);
-      void playSpeech(data.update.assistantText, lang, data.audioBase64);
+      void playSpeech(data.update.assistantText, clipLang, data.audioBase64);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Failed to start interview.'
@@ -358,16 +375,18 @@ export function VoiceInterviewModal() {
               value={language}
               disabled={liveStatus === 'connected' || liveStatus === 'connecting'}
               onChange={(e) => {
-                const next = e.target.value as LanguagePreference;
+                const next = e.target.value as VoiceLanguage;
                 setLanguage(next);
                 if (mode === 'clip') void startClipSession(next);
               }}
               className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-emerald-200 disabled:opacity-50"
               aria-label="Interview language"
             >
-              <option value="hinglish">Hinglish</option>
-              <option value="hi">Hindi</option>
-              <option value="en">English</option>
+              {VOICE_LANGUAGES.map((opt) => (
+                <option key={opt.code} value={opt.code}>
+                  {opt.label}
+                </option>
+              ))}
             </select>
             <button
               type="button"

@@ -3,9 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Eye,
-  Sun,
   Clock,
-  ShieldAlert,
   CheckCircle2,
   AlertTriangle,
   ChevronDown,
@@ -19,10 +17,10 @@ import {
 import { evaluateEngineeringRules } from './rules';
 
 const CAMERA_PRESETS: { id: CameraPreset; label: string }[] = [
-  { id: 'iso', label: 'Isometric' },
-  { id: 'blueprint', label: 'Blueprint' },
+  { id: 'iso', label: 'Hero 3/4' },
+  { id: 'blueprint', label: 'Top-Down' },
   { id: 'plumbing', label: 'Plumbing' },
-  { id: 'eye', label: 'Eye-Level' },
+  { id: 'eye', label: 'Front' },
 ];
 
 export function SceneHUD() {
@@ -32,14 +30,10 @@ export function SceneHUD() {
     crops,
     selectedPlanId,
     xrayMode,
-    showSunHeatmap,
-    showHazardZones,
     sunHourOfDay,
     cameraPreset,
     inspectedItem,
     toggleXrayMode,
-    toggleSunHeatmap,
-    toggleHazardZones,
     setSunHourOfDay,
     setCameraPreset,
     setInspectedItem,
@@ -176,7 +170,7 @@ export function SceneHUD() {
           )}
         </div>
 
-        {/* Right: Minimalist Segmented Controls + Sun Slider */}
+        {/* Right: Minimalist X-Ray Toggle + Lighting Angle Slider */}
         <div className="pointer-events-auto flex flex-col items-end gap-2">
           <div
             className={`flex items-center gap-1 rounded-full border p-1 backdrop-blur-xl transition-colors duration-300 ${glassSurface}`}
@@ -184,44 +178,14 @@ export function SceneHUD() {
             <button
               type="button"
               onClick={toggleXrayMode}
-              className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition ${
+              className={`flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-medium transition ${
                 xrayMode
                   ? 'bg-sky-500 text-slate-950 shadow-sm'
                   : idleBtn
               }`}
             >
               <Eye className="h-3.5 w-3.5" />
-              X-Ray
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleSunHeatmap}
-              className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition ${
-                showSunHeatmap
-                  ? xrayMode
-                    ? 'bg-amber-400/25 text-amber-200'
-                    : 'bg-amber-500/20 text-amber-900'
-                  : idleBtn
-              }`}
-            >
-              <Sun className="h-3.5 w-3.5" />
-              Sun
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleHazardZones}
-              className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition ${
-                showHazardZones
-                  ? xrayMode
-                    ? 'bg-rose-500/25 text-rose-200'
-                    : 'bg-rose-500/15 text-rose-800'
-                  : idleBtn
-              }`}
-            >
-              <ShieldAlert className="h-3.5 w-3.5" />
-              Hazards
+              Plumbing X-Ray
             </button>
           </div>
 
@@ -240,7 +204,7 @@ export function SceneHUD() {
               value={sunHourOfDay}
               onChange={(e) => setSunHourOfDay(Number(e.target.value))}
               className="h-1 w-20 cursor-pointer accent-amber-500"
-              aria-label="Sun hour of day"
+              aria-label="Studio light hour"
             />
           </div>
         </div>

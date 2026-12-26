@@ -3,7 +3,7 @@
  * z runs along the width with the railing at the far (largest z) side. Every
  * positionFt is the centre of the footprint, at its base.
  */
-import type { BalconyProfile, SunZone } from '@/types/contracts';
+import type { BalconyProfile, Obstruction, SunZone } from '@/types/contracts';
 
 export interface Footprint { x: number; z: number; width: number; depth: number }
 
@@ -11,6 +11,11 @@ const STEP_FT = 0.25;
 const EDGE_GAP_FT = 0.1;
 /** These sit on the balcony's edge, so they never take up floor space. */
 const PERIMETER = new Set<string>(['railing', 'grill', 'pigeon_net']);
+
+/** Taller than any system we place, so a beam up here leaves the floor below it free. */
+const HEADROOM_FT = 6.5;
+export const isOverhead = (item: Obstruction & { heightFt?: { from: number } }): boolean =>
+  (item.heightFt?.from ?? 0) >= HEADROOM_FT;
 
 export const round = (value: number, places = 2): number => Number(value.toFixed(places));
 
@@ -38,7 +43,7 @@ const overlaps = (a: Footprint, b: Footprint): boolean =>
 function blockedAreas(balcony: BalconyProfile): Footprint[] {
   const { length, width } = balcony.dimensionsFt;
   return balcony.obstructions
-    .filter(({ type }) => !PERIMETER.has(type))
+    .filter((item) => !PERIMETER.has(item.type) && !isOverhead(item))
     .map(({ bounds: b }) => ({
       x: (b.x + b.width / 2) * length,
       z: (b.z + b.depth / 2) * width,

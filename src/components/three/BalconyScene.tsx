@@ -8,6 +8,8 @@ import {
   ContactShadows,
   RoundedBox,
   Environment,
+  Line,
+  Text,
 } from '@react-three/drei';
 import {
   EffectComposer,
@@ -23,18 +25,9 @@ import type {
   FarmletPlan,
   HydroStructure3D,
   PlumbingLayout,
-  SunExposure,
 } from '@/types/contracts';
 import type { CameraPreset, InspectedItem } from '@/store/useFarmletStore';
-import {
-  getPlasterWallTextures,
-  getTerracottaTileTextures,
-} from './materials';
-import {
-  CadDimensionLines,
-  SculptedAcUnit,
-  SculptedPlantMesh,
-} from './SculptedMeshes';
+import { SculptedPlantMesh } from './SculptedMeshes';
 import { GlbSlot, type ModelSlot } from './ModelLoader';
 
 interface BalconySceneProps {
@@ -50,12 +43,6 @@ interface BalconySceneProps {
   onInspect: (item: InspectedItem | null) => void;
 }
 
-const SUN_ZONE_COLORS: Record<SunExposure, string> = {
-  full: '#f59e0b',
-  partial: '#84cc16',
-  low: '#38bdf8',
-};
-
 const TUBE_COLORS: Record<'supply' | 'return' | 'air', string> = {
   supply: '#38bdf8',
   return: '#14b8a6',
@@ -65,55 +52,89 @@ const TUBE_COLORS: Record<'supply' | 'return' | 'air', string> = {
 function getSunPosition(hour: number): [number, number, number] {
   const t = Math.max(0, Math.min(1, (hour - 7) / 11));
   const angle = t * Math.PI;
-  const x = 4 + Math.cos(angle) * 12;
-  const y = 5 + Math.sin(angle) * 10;
-  const z = 8.5 + Math.sin(angle) * 3.5;
+  const x = Math.cos(angle) * 8;
+  const y = 5 + Math.sin(angle) * 6;
+  const z = 6 + Math.sin(angle) * 2;
   return [x, y, z];
 }
 
-function CameraRig({
-  balcony,
-  plan,
+/** Computes the exact bounding center & size of the active hydroponic assembly so it always sits dead-center on the studio stage */
+function computeAssemblyBounds(plan: FarmletPlan) {
+  if (plan.structures.length === 0) {
+    return {
+      centerX: 0,
+      centerZ: 0,
+      width: 2,
+      depth: 2,
+      height: 3,
+      radius: 2,
+    };
+  }
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  let maxY = 1.5;
+
+  for (const s of plan.structures) {
+    minX = Math.min(minX, s.positionFt.x - s.sizeFt.width / 2);
+    maxX = Math.max(maxX, s.positionFt.x + s.sizeFt.width / 2);
+    minZ = Math.min(minZ, s.positionFt.z - s.sizeFt.depth / 2);
+    maxZ = Math.max(maxZ, s.positionFt.z + s.sizeFt.depth / 2);
+    maxY = Math.max(maxY, s.positionFt.y + s.sizeFt.height);
+  }
+
+  const width = Math.max(1.2, maxX - minX);
+  const depth = Math.max(1.2, maxZ - minZ);
+  const height = Math.max(1.4, maxY);
+  const radius = Math.max(width, depth, height) * 0.65;
+
+  return {
+    centerX: (minX + maxX) / 2,
+    centerZ: (minZ + maxZ) / 2,
+    width,
+    depth,
+    height,
+    radius,
+  };
+}
+
+function StudioCameraRig({
+  bounds,
   cameraPreset,
   cameraRequestNonce,
+  planId,
 }: {
-  balcony: BalconyProfile;
-  plan: FarmletPlan;
+  bounds: ReturnType<typeof computeAssemblyBounds>;
   cameraPreset: CameraPreset;
   cameraRequestNonce: number;
+  planId: string;
 }) {
   const { camera } = useThree();
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const animatingRef = useRef(false);
-  const { length, width } = balcony.dimensionsFt;
-  const cx = length / 2;
-  const cz = width / 2;
+  const lookY = bounds.height * 0.45;
+  const dist = Math.max(5.2, bounds.radius * 3.1);
 
-  const targetPos = useRef(
-    new THREE.Vector3(length + 7.2, 8.6, width + 10.8)
-  );
-  const targetLook = useRef(new THREE.Vector3(cx, 1.9, cz));
+  const targetPos = useRef(new THREE.Vector3(dist * 0.72, lookY + dist * 0.36, dist * 0.78));
+  const targetLook = useRef(new THREE.Vector3(0, lookY, 0));
 
   useEffect(() => {
-    if (cameraRequestNonce === 0) return;
-
     if (cameraPreset === 'blueprint') {
-      targetPos.current.set(cx, Math.max(length, width) * 2.1, cz + 0.01);
-      targetLook.current.set(cx, 0.2, cz);
+      targetPos.current.set(0, Math.max(7.5, dist * 1.45), 0.01);
+      targetLook.current.set(0, 0.2, 0);
     } else if (cameraPreset === 'plumbing') {
-      const res = plan.plumbing?.reservoir.positionFt ??
-        plan.structures[0]?.positionFt ?? { x: cx, y: 0.6, z: cz };
-      targetPos.current.set(res.x + 3.8, res.y + 2.8, res.z + 4.4);
-      targetLook.current.set(res.x, res.y + 0.9, res.z);
+      targetPos.current.set(dist * 0.48, bounds.height * 0.32, dist * 0.56);
+      targetLook.current.set(0, bounds.height * 0.3, 0);
     } else if (cameraPreset === 'eye') {
-      targetPos.current.set(length - 0.5, 4.4, 1.0);
-      targetLook.current.set(1.5, 1.8, width * 0.72);
+      targetPos.current.set(0, lookY + 0.15, dist * 0.95);
+      targetLook.current.set(0, lookY, 0);
     } else {
-      targetPos.current.set(length + 7.2, 8.6, width + 10.8);
-      targetLook.current.set(cx, 1.9, cz);
+      targetPos.current.set(dist * 0.72, lookY + dist * 0.36, dist * 0.78);
+      targetLook.current.set(0, lookY, 0);
     }
     animatingRef.current = true;
-  }, [cameraPreset, cameraRequestNonce, cx, cz, length, width, plan]);
+  }, [cameraPreset, cameraRequestNonce, planId, dist, lookY, bounds.height]);
 
   useFrame((_, delta) => {
     if (!animatingRef.current || !controlsRef.current) return;
@@ -123,8 +144,8 @@ function CameraRig({
     controlsRef.current.update();
 
     if (
-      camera.position.distanceTo(targetPos.current) < 0.06 &&
-      controlsRef.current.target.distanceTo(targetLook.current) < 0.06
+      camera.position.distanceTo(targetPos.current) < 0.04 &&
+      controlsRef.current.target.distanceTo(targetLook.current) < 0.04
     ) {
       animatingRef.current = false;
     }
@@ -133,10 +154,12 @@ function CameraRig({
   return (
     <OrbitControls
       ref={controlsRef}
-      target={[cx, 1.9, cz]}
-      minDistance={4}
-      maxDistance={30}
-      maxPolarAngle={Math.PI / 2 - 0.04}
+      target={[0, lookY, 0]}
+      minDistance={2.8}
+      maxDistance={18}
+      maxPolarAngle={Math.PI / 2 - 0.03}
+      enableDamping
+      dampingFactor={0.08}
       onStart={() => {
         animatingRef.current = false;
       }}
@@ -144,19 +167,103 @@ function CameraRig({
   );
 }
 
+/** Minimalist Product Studio Turntable Disc + Subtle Footprint Dimension Callouts */
+function StudioPedestal({
+  bounds,
+  xrayMode,
+}: {
+  bounds: ReturnType<typeof computeAssemblyBounds>;
+  xrayMode: boolean;
+}) {
+  const discRadius = Math.max(2.1, Math.hypot(bounds.width, bounds.depth) * 0.62);
+  const lineColor = xrayMode ? '#10b981' : '#9c8a7a';
+  const textColor = xrayMode ? '#34d399' : '#6b5b4e';
+  const hw = bounds.width / 2;
+  const hd = bounds.depth / 2;
+  const offset = 0.42;
+
+  return (
+    <group>
+      {/* Subtle Matte Studio Stage Disc */}
+      <mesh position={[0, -0.045, 0]} receiveShadow>
+        <cylinderGeometry args={[discRadius, discRadius + 0.08, 0.08, 64]} />
+        <meshStandardMaterial
+          color={xrayMode ? '#0f172a' : '#ebe4d8'}
+          roughness={0.85}
+          metalness={xrayMode ? 0.25 : 0.02}
+        />
+      </mesh>
+      {/* Thin Studio Rim Accent */}
+      <mesh position={[0, -0.002, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[discRadius - 0.03, discRadius, 64]} />
+        <meshBasicMaterial
+          color={xrayMode ? '#10b981' : '#d4c8b8'}
+          transparent
+          opacity={xrayMode ? 0.45 : 0.7}
+        />
+      </mesh>
+
+      {/* X-Ray CAD Grid */}
+      {xrayMode && (
+        <gridHelper
+          args={[discRadius * 2.2, 16, '#10b981', '#1e293b']}
+          position={[0, 0.004, 0]}
+        />
+      )}
+
+      {/* Clean Footprint Dimension Callouts (Width x Depth) */}
+      <Line
+        points={[
+          [-hw, 0.01, hd + offset],
+          [hw, 0.01, hd + offset],
+        ]}
+        color={lineColor}
+        lineWidth={1.1}
+      />
+      <Text
+        position={[0, 0.02, hd + offset + 0.26]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        fontSize={0.22}
+        color={textColor}
+        anchorX="center"
+        anchorY="middle"
+      >
+        {`${bounds.width.toFixed(1)} ft`}
+      </Text>
+
+      <Line
+        points={[
+          [hw + offset, 0.01, -hd],
+          [hw + offset, 0.01, hd],
+        ]}
+        color={lineColor}
+        lineWidth={1.1}
+      />
+      <Text
+        position={[hw + offset + 0.28, 0.02, 0]}
+        rotation={[-Math.PI / 2, 0, Math.PI / 2]}
+        fontSize={0.22}
+        color={textColor}
+        anchorX="center"
+        anchorY="middle"
+      >
+        {`${bounds.depth.toFixed(1)} ft`}
+      </Text>
+    </group>
+  );
+}
+
 /** Animated glowing water/air pulses gliding along a 3D pipe curve */
 function PlumbingTubeMesh({
   tube,
-  xrayMode,
 }: {
   tube: PlumbingLayout['tubes'][number];
-  xrayMode: boolean;
 }) {
   const { curve, geometry } = useMemo(() => {
     if (tube.pathFt.length < 2) return { curve: null, geometry: null };
     const points = tube.pathFt.map((p) => new THREE.Vector3(p.x, p.y, p.z));
     const c = new THREE.CatmullRomCurve3(points);
-    const radiusFt = Math.max(0.032, (tube.diameterMm / 304.8) * 1.15);
+    const radiusFt = Math.max(0.028, Math.min(0.08, (tube.diameterMm / 304.8) * 0.9));
     return {
       curve: c,
       geometry: new THREE.TubeGeometry(c, 32, radiusFt, 12, false),
@@ -189,59 +296,50 @@ function PlumbingTubeMesh({
         <meshPhysicalMaterial
           color={color}
           emissive={color}
-          emissiveIntensity={xrayMode ? 0.85 : 0.08}
+          emissiveIntensity={0.85}
           roughness={0.22}
           clearcoat={0.7}
         />
       </mesh>
-      {xrayMode &&
-        Array.from({ length: pulseCount }).map((_, idx) => (
-          <mesh
-            key={idx}
-            ref={(el) => {
-              pulseRefs.current[idx] = el;
-            }}
-          >
-            <sphereGeometry args={[0.06, 8, 8]} />
-            <meshBasicMaterial color="#ffffff" toneMapped={false} />
-          </mesh>
-        ))}
+      {Array.from({ length: pulseCount }).map((_, idx) => (
+        <mesh
+          key={idx}
+          ref={(el) => {
+            pulseRefs.current[idx] = el;
+          }}
+        >
+          <sphereGeometry args={[0.055, 8, 8]} />
+          <meshBasicMaterial color="#ffffff" toneMapped={false} />
+        </mesh>
+      ))}
     </group>
   );
 }
 
-function PlumbingXrayOverlay({
-  plumbing,
-  xrayMode,
-}: {
-  plumbing: PlumbingLayout;
-  xrayMode: boolean;
-}) {
+function PlumbingXrayOverlay({ plumbing }: { plumbing: PlumbingLayout }) {
   return (
     <group>
-      {xrayMode && (
-        <mesh
-          position={[
-            plumbing.reservoir.positionFt.x,
-            plumbing.reservoir.positionFt.y +
-              plumbing.reservoir.sizeFt.height * 0.42,
-            plumbing.reservoir.positionFt.z,
+      <mesh
+        position={[
+          plumbing.reservoir.positionFt.x,
+          plumbing.reservoir.positionFt.y +
+            plumbing.reservoir.sizeFt.height * 0.42,
+          plumbing.reservoir.positionFt.z,
+        ]}
+      >
+        <boxGeometry
+          args={[
+            plumbing.reservoir.sizeFt.width * 0.84,
+            plumbing.reservoir.sizeFt.height * 0.68,
+            plumbing.reservoir.sizeFt.depth * 0.84,
           ]}
-        >
-          <boxGeometry
-            args={[
-              plumbing.reservoir.sizeFt.width * 0.86,
-              plumbing.reservoir.sizeFt.height * 0.7,
-              plumbing.reservoir.sizeFt.depth * 0.86,
-            ]}
-          />
-          <meshStandardMaterial color="#0ea5e9" transparent opacity={0.48} />
-        </mesh>
-      )}
+        />
+        <meshStandardMaterial color="#0ea5e9" transparent opacity={0.45} />
+      </mesh>
 
-      {xrayMode && plumbing.waterPump && (
+      {plumbing.waterPump && (
         <RoundedBox
-          args={[0.36, 0.26, 0.3]}
+          args={[0.34, 0.24, 0.28]}
           radius={0.05}
           position={[
             plumbing.waterPump.positionFt.x,
@@ -259,445 +357,25 @@ function PlumbingXrayOverlay({
 
       {plumbing.airPump && (
         <RoundedBox
-          args={[0.34, 0.24, 0.26]}
+          args={[0.32, 0.22, 0.24]}
           radius={0.05}
           position={[
             plumbing.reservoir.positionFt.x - 0.52,
             plumbing.reservoir.positionFt.y + 0.14,
             plumbing.reservoir.positionFt.z,
           ]}
-          castShadow
         >
-          <meshPhysicalMaterial
-            color={xrayMode ? '#fbbf24' : '#334155'}
-            emissive={xrayMode ? '#d97706' : '#000000'}
-            emissiveIntensity={xrayMode ? 0.75 : 0}
-            roughness={0.32}
-            clearcoat={0.35}
+          <meshStandardMaterial
+            color="#fbbf24"
+            emissive="#d97706"
+            emissiveIntensity={0.75}
           />
         </RoundedBox>
       )}
 
       {plumbing.tubes.map((tube) => (
-        <PlumbingTubeMesh key={tube.id} tube={tube} xrayMode={xrayMode} />
+        <PlumbingTubeMesh key={tube.id} tube={tube} />
       ))}
-    </group>
-  );
-}
-
-function BalconyArchitecture({
-  balcony,
-  xrayMode,
-  showSunHeatmap,
-  showHazardZones,
-  onInspect,
-}: {
-  balcony: BalconyProfile;
-  xrayMode: boolean;
-  showSunHeatmap: boolean;
-  showHazardZones: boolean;
-  onInspect: (item: InspectedItem) => void;
-}) {
-  const { length, width } = balcony.dimensionsFt;
-  const wallHeight = Math.min(6.0, balcony.dimensionsFt.height);
-
-  const terracottaPbr = useMemo(
-    () => getTerracottaTileTextures(length, width),
-    [length, width]
-  );
-  const plasterPbr = useMemo(() => getPlasterWallTextures(), []);
-
-  return (
-    <group>
-      {/* Tabletop Diorama Plinth / Slab Base */}
-      <RoundedBox
-        args={[length + 0.36, 0.34, width + 0.36]}
-        radius={0.06}
-        position={[length / 2, -0.19, width / 2]}
-        castShadow
-        receiveShadow
-      >
-        <meshStandardMaterial
-          color={xrayMode ? '#0f172a' : '#a8654b'}
-          roughness={0.82}
-        />
-      </RoundedBox>
-
-      {/* PBR Terracotta Tile Floor vs Dark CAD Grid Floor */}
-      {xrayMode ? (
-        <group>
-          <mesh position={[length / 2, -0.005, width / 2]} receiveShadow>
-            <boxGeometry args={[length, 0.04, width]} />
-            <meshStandardMaterial color="#101a24" roughness={0.8} />
-          </mesh>
-          <gridHelper
-            args={[
-              Math.max(length, width) + 2,
-              Math.max(length, width) + 2,
-              '#10b981',
-              '#1e293b',
-            ]}
-            position={[length / 2, 0.018, width / 2]}
-          />
-        </group>
-      ) : (
-        <mesh position={[length / 2, 0.005, width / 2]} receiveShadow>
-          <boxGeometry args={[length, 0.05, width]} />
-          <meshStandardMaterial
-            map={terracottaPbr.map}
-            bumpMap={terracottaPbr.bumpMap}
-            bumpScale={0.028}
-            roughnessMap={terracottaPbr.roughnessMap}
-            roughness={0.82}
-          />
-        </mesh>
-      )}
-
-      {/* Inner Apartment Wall with Lime-Plaster PBR Micro-Grain & Baseboard */}
-      <group>
-        <RoundedBox
-          args={[length + 0.36, wallHeight, 0.3]}
-          radius={0.045}
-          position={[length / 2, wallHeight / 2, -0.15]}
-          castShadow
-          receiveShadow
-        >
-          {xrayMode ? (
-            <meshStandardMaterial color="#182330" roughness={0.85} />
-          ) : (
-            <meshStandardMaterial
-              map={plasterPbr.map}
-              bumpMap={plasterPbr.bumpMap}
-              bumpScale={0.014}
-              roughnessMap={plasterPbr.roughnessMap}
-              roughness={0.88}
-            />
-          )}
-        </RoundedBox>
-        <RoundedBox
-          args={[length, 0.24, 0.06]}
-          radius={0.015}
-          position={[length / 2, 0.13, 0.025]}
-        >
-          <meshStandardMaterial
-            color={xrayMode ? '#334155' : '#dfd2be'}
-            roughness={0.75}
-          />
-        </RoundedBox>
-      </group>
-
-      {/* Crafted Sliding Glass Door with Mullions, Handle & Warm Interior Glow */}
-      <group position={[length * 0.72, 2.7, 0.03]}>
-        <mesh position={[0, 0, -0.02]}>
-          <planeGeometry args={[2.55, 5.0]} />
-          <meshStandardMaterial
-            color={xrayMode ? '#0f172a' : '#fef3c7'}
-            emissive={xrayMode ? '#0ea5e9' : '#fde68a'}
-            emissiveIntensity={xrayMode ? 0.08 : 0.24}
-          />
-        </mesh>
-        <RoundedBox args={[2.8, 0.14, 0.12]} radius={0.02} position={[0, 2.55, 0]}>
-          <meshStandardMaterial
-            color={xrayMode ? '#475569' : '#e2dbd0'}
-            roughness={0.45}
-          />
-        </RoundedBox>
-        <RoundedBox args={[0.14, 5.2, 0.12]} radius={0.02} position={[-1.33, 0, 0]}>
-          <meshStandardMaterial
-            color={xrayMode ? '#475569' : '#e2dbd0'}
-            roughness={0.45}
-          />
-        </RoundedBox>
-        <RoundedBox args={[0.14, 5.2, 0.12]} radius={0.02} position={[1.33, 0, 0]}>
-          <meshStandardMaterial
-            color={xrayMode ? '#475569' : '#e2dbd0'}
-            roughness={0.45}
-          />
-        </RoundedBox>
-        <RoundedBox args={[0.09, 5.05, 0.1]} radius={0.015} position={[0, 0, 0.02]}>
-          <meshStandardMaterial
-            color={xrayMode ? '#64748b' : '#d5cdc0'}
-            roughness={0.4}
-          />
-        </RoundedBox>
-        <RoundedBox args={[0.05, 0.45, 0.08]} radius={0.02} position={[-0.14, -0.1, 0.08]}>
-          <meshStandardMaterial color="#78716c" metalness={0.65} roughness={0.28} />
-        </RoundedBox>
-        <mesh position={[0, 0, 0.03]}>
-          <planeGeometry args={[2.52, 4.95]} />
-          <meshPhysicalMaterial
-            color={xrayMode ? '#38bdf8' : '#e0f2fe'}
-            transparent
-            opacity={xrayMode ? 0.2 : 0.38}
-            roughness={0.06}
-            metalness={0.1}
-            clearcoat={1}
-          />
-        </mesh>
-      </group>
-
-      {/* Left Side Wall with Plaster PBR */}
-      <RoundedBox
-        args={[0.3, wallHeight, width + 0.18]}
-        radius={0.045}
-        position={[-0.15, wallHeight / 2, width / 2]}
-        castShadow
-        receiveShadow
-      >
-        {xrayMode ? (
-          <meshStandardMaterial color="#141e2b" roughness={0.85} />
-        ) : (
-          <meshStandardMaterial
-            map={plasterPbr.map}
-            bumpMap={plasterPbr.bumpMap}
-            bumpScale={0.014}
-            roughnessMap={plasterPbr.roughnessMap}
-            roughness={0.9}
-          />
-        )}
-      </RoundedBox>
-
-      {/* Wall 15A Weatherproof Power Outlet Marker */}
-      {balcony.hasPowerOutletNearby && (
-        <group
-          position={[length * 0.44, 1.9, 0.03]}
-          onClick={(e) => {
-            e.stopPropagation();
-            onInspect({
-              kind: 'obstacle',
-              title: '15A Weatherproof Power Socket',
-              subtitle: 'Balcony Utility Point',
-              stats: [
-                { label: 'Location', value: 'Inner Wall (1.9 ft high)' },
-                { label: 'Supports', value: 'Water pump + WiFi smart timer' },
-              ],
-            });
-          }}
-        >
-          <RoundedBox args={[0.3, 0.38, 0.08]} radius={0.03}>
-            <meshPhysicalMaterial color="#ffffff" roughness={0.3} clearcoat={0.4} />
-          </RoundedBox>
-          <mesh position={[0, 0, 0.045]}>
-            <circleGeometry args={[0.055, 14]} />
-            <meshBasicMaterial color="#10b981" />
-          </mesh>
-        </group>
-      )}
-
-      {/* Floor Drain Grate */}
-      <mesh position={[0.45, 0.032, width - 0.45]} rotation={[-Math.PI / 2, 0, 0]}>
-        <circleGeometry args={[0.16, 18]} />
-        <meshStandardMaterial color="#64748b" metalness={0.65} roughness={0.35} />
-      </mesh>
-
-      {/* Parapet Ledge + Sleek Brushed Bronze/Glass Railing */}
-      <group>
-        <RoundedBox
-          args={[length + 0.16, 0.54, 0.26]}
-          radius={0.04}
-          position={[length / 2, 0.27, width]}
-          castShadow
-          receiveShadow
-          onClick={(e) => {
-            e.stopPropagation();
-            onInspect({
-              kind: 'obstacle',
-              title: 'Front Parapet Ledge',
-              subtitle: 'Architectural Sill · Rail-Mountable',
-              stats: [
-                { label: 'Height', value: '0.54 ft sill + 3.05 ft rail' },
-                { label: 'Use', value: 'Supports slim herb troughs & railings' },
-              ],
-            });
-          }}
-        >
-          <meshStandardMaterial
-            color={xrayMode ? '#1e293b' : '#e5dbca'}
-            roughness={0.78}
-          />
-        </RoundedBox>
-
-        <RoundedBox
-          args={[length + 0.12, 0.075, 0.085]}
-          radius={0.03}
-          position={[length / 2, 3.05, width]}
-          castShadow
-        >
-          <meshStandardMaterial
-            color={xrayMode ? '#64748b' : '#8a7768'}
-            metalness={0.5}
-            roughness={0.3}
-          />
-        </RoundedBox>
-
-        <mesh position={[length / 2, 1.8, width]}>
-          <boxGeometry args={[length - 0.1, 2.4, 0.03]} />
-          <meshPhysicalMaterial
-            color={xrayMode ? '#38bdf8' : '#e0f2fe'}
-            transparent
-            opacity={xrayMode ? 0.12 : 0.22}
-            roughness={0.08}
-            clearcoat={1}
-          />
-        </mesh>
-
-        {Array.from({ length: Math.floor(length / 2.5) + 1 }).map((_, idx) => {
-          const px = Math.min(length, idx * 2.5);
-          return (
-            <mesh key={idx} position={[px, 1.8, width]} castShadow>
-              <boxGeometry args={[0.05, 2.5, 0.05]} />
-              <meshStandardMaterial
-                color={xrayMode ? '#475569' : '#8a7768'}
-                metalness={0.5}
-                roughness={0.3}
-              />
-            </mesh>
-          );
-        })}
-
-        <RoundedBox
-          args={[0.085, 0.075, width + 0.12]}
-          radius={0.03}
-          position={[length, 3.05, width / 2]}
-          castShadow
-        >
-          <meshStandardMaterial
-            color={xrayMode ? '#64748b' : '#8a7768'}
-            metalness={0.5}
-            roughness={0.3}
-          />
-        </RoundedBox>
-        <mesh position={[length, 1.8, width / 2]}>
-          <boxGeometry args={[0.03, 2.4, width - 0.1]} />
-          <meshPhysicalMaterial
-            color={xrayMode ? '#38bdf8' : '#e0f2fe'}
-            transparent
-            opacity={xrayMode ? 0.12 : 0.22}
-            roughness={0.08}
-            clearcoat={1}
-          />
-        </mesh>
-      </group>
-
-      {/* Sun Heatmap Zones */}
-      {showSunHeatmap &&
-        balcony.sunZones.map((zone) => {
-          const w = zone.bounds.width * length;
-          const d = zone.bounds.depth * width;
-          const cx = zone.bounds.x * length + w / 2;
-          const cz = zone.bounds.z * width + d / 2;
-          return (
-            <mesh
-              key={zone.id}
-              position={[cx, 0.036, cz]}
-              rotation={[-Math.PI / 2, 0, 0]}
-            >
-              <planeGeometry args={[w, d]} />
-              <meshBasicMaterial
-                color={SUN_ZONE_COLORS[zone.exposure]}
-                transparent
-                opacity={0.3}
-              />
-            </mesh>
-          );
-        })}
-
-      {/* Architectural Obstacles */}
-      {balcony.obstructions.map((obs, idx) => {
-        const w = obs.bounds.width * length;
-        const d = obs.bounds.depth * width;
-        const cx = obs.bounds.x * length + w / 2;
-        const cz = obs.bounds.z * width + d / 2;
-
-        if (obs.type === 'ac_unit') {
-          return (
-            <SculptedAcUnit
-              key={`${obs.type}-${idx}`}
-              obs={obs}
-              cx={cx}
-              cz={cz}
-              w={w}
-              d={d}
-              showHeatCone={showHazardZones || xrayMode}
-              onInspect={onInspect}
-            />
-          );
-        }
-
-        if (obs.type === 'door_swing') {
-          if (!showHazardZones && !xrayMode) return null;
-          return (
-            <mesh
-              key={`${obs.type}-${idx}`}
-              position={[cx, 0.04, cz]}
-              rotation={[-Math.PI / 2, 0, 0]}
-              onClick={(e) => {
-                e.stopPropagation();
-                onInspect({
-                  kind: 'obstacle',
-                  title: obs.label,
-                  subtitle: 'Clearance Keep-Out Zone',
-                  stats: [
-                    {
-                      label: 'Footprint',
-                      value: `${w.toFixed(1)} × ${d.toFixed(1)} ft`,
-                    },
-                    { label: 'Rule', value: 'Kept 100% clear for door swing' },
-                  ],
-                });
-              }}
-            >
-              <circleGeometry
-                args={[Math.max(w, d) * 0.6, 28, 0, Math.PI / 2]}
-              />
-              <meshBasicMaterial
-                color="#f43f5e"
-                transparent
-                opacity={0.22}
-                side={THREE.DoubleSide}
-              />
-            </mesh>
-          );
-        }
-
-        const isLedge = obs.type === 'ledge';
-        const blockHeight = isLedge
-          ? 0.85
-          : obs.type === 'pillar'
-            ? wallHeight
-            : 2.0;
-
-        return (
-          <RoundedBox
-            key={`${obs.type}-${idx}`}
-            args={[w, blockHeight, d]}
-            radius={0.05}
-            position={[cx, blockHeight / 2, cz]}
-            castShadow
-            receiveShadow
-            onClick={(e) => {
-              e.stopPropagation();
-              onInspect({
-                kind: 'obstacle',
-                title: obs.label,
-                subtitle: `Architectural ${obs.type.replace(/_/g, ' ')}`,
-                stats: [
-                  { label: 'Size', value: `${w.toFixed(1)} × ${d.toFixed(1)} ft` },
-                  { label: 'Handling', value: 'Routed around automatically' },
-                ],
-              });
-            }}
-          >
-            <meshStandardMaterial
-              color={xrayMode ? '#334155' : '#e5dbca'}
-              roughness={0.8}
-            />
-          </RoundedBox>
-        );
-      })}
-
-      {/* Crisp Architectural CAD Dimension Lines */}
-      <CadDimensionLines length={length} width={width} xrayMode={xrayMode} />
     </group>
   );
 }
@@ -740,13 +418,14 @@ function HydroStructureMesh({
     });
   };
 
-  const shellOpacity = xrayMode ? 0.2 : 1;
   const structureSlot: ModelSlot =
     systemType === 'vertical_tower'
       ? 'tower'
       : systemType === 'nft'
         ? 'nft_rack'
-        : 'crate';
+        : systemType === 'dutch_bucket'
+          ? 'dutch_bucket'
+          : 'crate';
 
   return (
     <group
@@ -757,178 +436,7 @@ function HydroStructureMesh({
         slot={structureSlot}
         targetSize={[sizeFt.width, sizeFt.height, sizeFt.depth]}
         xrayMode={xrayMode}
-        fallback={
-          <>
-      {systemType === 'vertical_tower' ? (
-        <group>
-          {/* Glossy Resin Mint-Teal Reservoir Drum */}
-          <mesh position={[0, 0.55, 0]} castShadow receiveShadow>
-            <cylinderGeometry
-              args={[sizeFt.width * 0.46, sizeFt.width * 0.49, 1.1, 32]}
-            />
-            <meshPhysicalMaterial
-              color="#2ec4b6"
-              transparent={xrayMode}
-              opacity={shellOpacity}
-              roughness={0.28}
-              clearcoat={0.55}
-              clearcoatRoughness={0.2}
-            />
-          </mesh>
-          <mesh position={[0, 1.12, 0]} castShadow>
-            <cylinderGeometry
-              args={[sizeFt.width * 0.49, sizeFt.width * 0.49, 0.09, 32]}
-            />
-            <meshPhysicalMaterial
-              color="#1b998b"
-              transparent={xrayMode}
-              opacity={shellOpacity}
-              roughness={0.32}
-              clearcoat={0.45}
-            />
-          </mesh>
-          {/* Stacked Ceramic-White Modular Tower Rings with Rim Seams */}
-          {[1.55, 2.25, 2.95, 3.65].map((ringY) => (
-            <group key={ringY} position={[0, ringY, 0]}>
-              <mesh castShadow>
-                <cylinderGeometry args={[0.31, 0.33, 0.62, 28]} />
-                <meshPhysicalMaterial
-                  color="#fdfcf9"
-                  transparent={xrayMode}
-                  opacity={shellOpacity}
-                  roughness={0.25}
-                  clearcoat={0.5}
-                />
-              </mesh>
-              {/* Subtle Ring Seam */}
-              <mesh position={[0, -0.31, 0]}>
-                <torusGeometry args={[0.33, 0.014, 8, 28]} />
-                <meshStandardMaterial color="#d6d3cb" roughness={0.5} />
-              </mesh>
-              {[0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2].map((ang) => (
-                <mesh
-                  key={ang}
-                  position={[Math.cos(ang) * 0.34, -0.05, Math.sin(ang) * 0.34]}
-                  rotation={[0, -ang, 0.48]}
-                  castShadow
-                >
-                  <cylinderGeometry args={[0.115, 0.095, 0.26, 16]} />
-                  <meshPhysicalMaterial
-                    color="#f4f1ea"
-                    transparent={xrayMode}
-                    opacity={shellOpacity}
-                    roughness={0.3}
-                    clearcoat={0.35}
-                  />
-                </mesh>
-              ))}
-            </group>
-          ))}
-          <mesh position={[0, 4.05, 0]} castShadow>
-            <cylinderGeometry args={[0.36, 0.32, 0.15, 28]} />
-            <meshPhysicalMaterial
-              color="#2ec4b6"
-              transparent={xrayMode}
-              opacity={shellOpacity}
-              roughness={0.28}
-              clearcoat={0.55}
-            />
-          </mesh>
-        </group>
-      ) : systemType === 'nft' ? (
-        <group>
-          <RoundedBox
-            args={[1.45, 0.9, 1.0]}
-            radius={0.09}
-            position={[0, 0.45, 0]}
-            castShadow
-            receiveShadow
-          >
-            <meshPhysicalMaterial
-              color="#2ec4b6"
-              transparent={xrayMode}
-              opacity={shellOpacity}
-              roughness={0.28}
-              clearcoat={0.55}
-            />
-          </RoundedBox>
-          {[1.35, 2.35, 3.35].map((tierY, idx) => (
-            <group
-              key={tierY}
-              position={[0, tierY, 0.32 - idx * 0.32]}
-              rotation={[0, 0, -0.025]}
-            >
-              <RoundedBox
-                args={[sizeFt.width, 0.22, 0.36]}
-                radius={0.045}
-                castShadow
-              >
-                <meshPhysicalMaterial
-                  color="#fdfcf9"
-                  transparent={xrayMode}
-                  opacity={shellOpacity}
-                  roughness={0.22}
-                  clearcoat={0.5}
-                />
-              </RoundedBox>
-              {[-sizeFt.width / 2, sizeFt.width / 2].map((capX) => (
-                <mesh key={capX} position={[capX, 0, 0]}>
-                  <boxGeometry args={[0.06, 0.23, 0.37]} />
-                  <meshStandardMaterial
-                    color="#334155"
-                    transparent={xrayMode}
-                    opacity={shellOpacity}
-                  />
-                </mesh>
-              ))}
-            </group>
-          ))}
-          {[-sizeFt.width * 0.42, sizeFt.width * 0.42].map((legX) => (
-            <RoundedBox
-              key={legX}
-              args={[0.1, sizeFt.height, 0.1]}
-              radius={0.025}
-              position={[legX, sizeFt.height / 2, 0]}
-              castShadow
-            >
-              <meshStandardMaterial color="#475569" metalness={0.5} roughness={0.35} />
-            </RoundedBox>
-          ))}
-        </group>
-      ) : (
-        <group>
-          <RoundedBox
-            args={[sizeFt.width, sizeFt.height, sizeFt.depth]}
-            radius={0.11}
-            position={[0, sizeFt.height / 2, 0]}
-            castShadow
-            receiveShadow
-          >
-            <meshPhysicalMaterial
-              color="#2ec4b6"
-              transparent={xrayMode}
-              opacity={shellOpacity}
-              roughness={0.3}
-              clearcoat={0.5}
-            />
-          </RoundedBox>
-          <RoundedBox
-            args={[sizeFt.width + 0.08, 0.09, sizeFt.depth + 0.08]}
-            radius={0.035}
-            position={[0, sizeFt.height + 0.03, 0]}
-            castShadow
-          >
-            <meshStandardMaterial
-              color="#2b3844"
-              transparent={xrayMode}
-              opacity={xrayMode ? 0.3 : 1}
-              roughness={0.45}
-            />
-          </RoundedBox>
-        </group>
-      )}
-          </>
-        }
+        fallback={null}
       />
     </group>
   );
@@ -936,9 +444,13 @@ function HydroStructureMesh({
 
 function PlanTransitionGroup({
   planId,
+  offsetX,
+  offsetZ,
   children,
 }: {
   planId: string;
+  offsetX: number;
+  offsetZ: number;
   children: React.ReactNode;
 }) {
   const groupRef = useRef<THREE.Group | null>(null);
@@ -950,38 +462,34 @@ function PlanTransitionGroup({
 
   useFrame((_, delta) => {
     if (!groupRef.current || progressRef.current >= 1) return;
-    progressRef.current = Math.min(1, progressRef.current + delta * 5.2);
-    // Smooth ease-out cubic spring feel
+    progressRef.current = Math.min(1, progressRef.current + delta * 5.0);
     const ease = 1 - Math.pow(1 - progressRef.current, 3);
-    const scaleY = 0.86 + 0.14 * ease;
+    const scaleY = 0.88 + 0.12 * ease;
     groupRef.current.scale.set(1, scaleY, 1);
   });
 
-  return <group ref={groupRef}>{children}</group>;
+  return (
+    <group ref={groupRef} position={[-offsetX, 0, -offsetZ]}>
+      {children}
+    </group>
+  );
 }
 
 export function BalconyScene({
-  balcony,
   plan,
   crops,
   xrayMode,
-  showSunHeatmap,
-  showHazardZones,
   sunHourOfDay,
   cameraPreset,
   cameraRequestNonce,
   onInspect,
 }: BalconySceneProps) {
   const sunPosition = useMemo(() => getSunPosition(sunHourOfDay), [sunHourOfDay]);
-  const center: [number, number, number] = [
-    balcony.dimensionsFt.length / 2,
-    0.01,
-    balcony.dimensionsFt.width / 2,
-  ];
+  const bounds = useMemo(() => computeAssemblyBounds(plan), [plan]);
 
   const bgClass = xrayMode
     ? 'bg-gradient-to-b from-[#07110d] via-[#0b1812] to-[#08100d]'
-    : 'bg-gradient-to-b from-[#fbf7ef] via-[#f3ecde] to-[#e9decb]';
+    : 'bg-gradient-to-b from-[#faf7f2] via-[#f4efe6] to-[#ece4d7]';
 
   return (
     <div className={`h-full w-full transition-colors duration-500 ${bgClass}`}>
@@ -989,56 +497,48 @@ export function BalconyScene({
         shadows
         dpr={[1, 2]}
         gl={{ antialias: true }}
-        camera={{
-          position: [
-            balcony.dimensionsFt.length + 7.2,
-            8.6,
-            balcony.dimensionsFt.width + 10.8,
-          ],
-          fov: 30,
-        }}
+        camera={{ position: [5.5, 4.2, 6.2], fov: 32 }}
         onPointerMissed={() => onInspect(null)}
       >
-        <color attach="background" args={[xrayMode ? '#08110d' : '#f4ede0']} />
+        <color attach="background" args={[xrayMode ? '#08110d' : '#f5f0e7']} />
 
+        {/* Clean Studio Softbox Environment Lighting */}
         <Environment
-          preset="sunset"
-          environmentIntensity={xrayMode ? 0.2 : 0.6}
+          preset={xrayMode ? 'night' : 'studio'}
+          environmentIntensity={xrayMode ? 0.25 : 0.7}
         />
 
         <hemisphereLight
           args={
             xrayMode
-              ? ['#38bdf8', '#0f172a', 0.55]
-              : ['#fffaf0', '#d4a373', 0.7]
+              ? ['#38bdf8', '#0f172a', 0.6]
+              : ['#ffffff', '#e6dac8', 0.8]
           }
         />
-        <ambientLight intensity={xrayMode ? 0.45 : 0.22} />
         <directionalLight
           position={sunPosition}
-          intensity={xrayMode ? 0.85 : 1.75}
-          color={xrayMode ? '#e0f2fe' : '#fff0d4'}
+          intensity={xrayMode ? 0.9 : 1.85}
+          color={xrayMode ? '#e0f2fe' : '#fff8ec'}
           castShadow
           shadow-mapSize-width={1024}
           shadow-mapSize-height={1024}
           shadow-bias={-0.0004}
         />
-
-        {/* Sun Orb */}
-        <mesh position={sunPosition}>
-          <sphereGeometry args={[0.35, 16, 16]} />
-          <meshBasicMaterial color={xrayMode ? '#38bdf8' : '#fbbf24'} />
-        </mesh>
-
-        <BalconyArchitecture
-          balcony={balcony}
-          xrayMode={xrayMode}
-          showSunHeatmap={showSunHeatmap}
-          showHazardZones={showHazardZones}
-          onInspect={onInspect}
+        {/* Subtle Rim Light to Pop the Hydroponic Silhouette */}
+        <directionalLight
+          position={[-6, 4, -5]}
+          intensity={xrayMode ? 0.4 : 0.65}
+          color={xrayMode ? '#38bdf8' : '#e0f2fe'}
         />
 
-        <PlanTransitionGroup planId={plan.id}>
+        <StudioPedestal bounds={bounds} xrayMode={xrayMode} />
+
+        {/* Centered Hydroponic Assembly */}
+        <PlanTransitionGroup
+          planId={plan.id}
+          offsetX={bounds.centerX}
+          offsetZ={bounds.centerZ}
+        >
           {plan.structures.map((structure) => (
             <HydroStructureMesh
               key={structure.id}
@@ -1048,8 +548,8 @@ export function BalconyScene({
             />
           ))}
 
-          {plan.plumbing && (
-            <PlumbingXrayOverlay plumbing={plan.plumbing} xrayMode={xrayMode} />
+          {xrayMode && plan.plumbing && (
+            <PlumbingXrayOverlay plumbing={plan.plumbing} />
           )}
 
           {plan.placements.map((placement) => (
@@ -1064,31 +564,30 @@ export function BalconyScene({
         </PlanTransitionGroup>
 
         <ContactShadows
-          position={[center[0], -0.36, center[2]]}
-          opacity={xrayMode ? 0.35 : 0.48}
-          scale={24}
-          blur={2.5}
-          far={12}
+          position={[0, 0.002, 0]}
+          opacity={xrayMode ? 0.35 : 0.42}
+          scale={14}
+          blur={2.4}
+          far={8}
         />
 
-        <CameraRig
-          balcony={balcony}
-          plan={plan}
+        <StudioCameraRig
+          bounds={bounds}
           cameraPreset={cameraPreset}
           cameraRequestNonce={cameraRequestNonce}
+          planId={plan.id}
         />
 
-        {/* 2025 Studio Post-Processing: N8AO Contact Crevices + Subtle Bloom + ACES Filmic */}
         <EffectComposer multisampling={4}>
           <N8AO
-            aoRadius={0.65}
-            intensity={xrayMode ? 1.2 : 2.0}
+            aoRadius={0.55}
+            intensity={xrayMode ? 1.2 : 1.8}
             distanceFalloff={0.85}
           />
           <Bloom
             luminanceThreshold={1.05}
             mipmapBlur
-            intensity={xrayMode ? 0.6 : 0.25}
+            intensity={xrayMode ? 0.65 : 0.22}
           />
           <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
         </EffectComposer>

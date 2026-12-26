@@ -29,12 +29,12 @@ const reply = (value: unknown) => ({ choices: [{ message: { content: JSON.string
 const photo = { base64: 'aGk=', mimeType: 'image/jpeg' as const };
 
 const raw: RawBalcony = {
-  isBalcony: true, lengthFt: 9, widthFt: 4, heightFt: 9, hasOverhang: true, hasRailing: true, hasPowerOutlet: true, hasFreeWall: true,
+  isBalcony: true, view: 'facing_railing', lengthFt: 9, widthFt: 4, heightFt: 9, hasOverhang: true, hasRailing: true, hasPowerOutlet: true, hasFreeWall: true,
   shadeLevel: 'open', notes: ['Tiled floor'],
   obstructions: [
-    { type: 'ac_unit', label: 'AC unit', x: 0, z: 0, width: 0.25, depth: 0.3 },
-    { type: 'pigeon_net', label: 'Net', x: 0, z: 0.95, width: 3, depth: 0.05 },
-    { type: 'pillar', label: 'Nonsense', x: 5, z: Number.NaN, width: 0, depth: 0 },
+    { type: 'ac_unit', label: 'AC unit', alongFrom: 0, alongTo: 0.25, acrossFrom: 0, acrossTo: 0.3, bottomFt: 0, topFt: 2 },
+    { type: 'pigeon_net', label: 'Net', alongFrom: 0, alongTo: 3, acrossFrom: 0.95, acrossTo: 1, bottomFt: 0, topFt: 9 },
+    { type: 'pillar', label: 'Nonsense', alongFrom: 5, alongTo: 5, acrossFrom: Number.NaN, acrossTo: 0, bottomFt: 0, topFt: 0 },
   ],
 };
 
@@ -58,6 +58,27 @@ test('a scan becomes a clean profile the planner can use', async () => {
   assert.equal(profile.dimensionConfidence, 'estimated');
   assert.equal(profile.sunSource, 'fallback');
   assert.ok(generateFarmletPlans(profile, MOCK_HOUSEHOLD_PROFILE).length > 0);
+});
+
+test('ledges and protrusions: placed from any camera position, and a beam overhead leaves the floor free', async () => {
+  const item = { alongFrom: 0.8, alongTo: 1, acrossFrom: 0, acrossTo: 0.5, bottomFt: 0, topFt: 9 };
+  const kerb = { type: 'ledge' as const, label: 'Kerb', alongFrom: 0, alongTo: 1, acrossFrom: 0.9, acrossTo: 1, bottomFt: 0, topFt: 0.5 };
+  const beam = { ...item, type: 'protrusion' as const, label: 'Beam', alongFrom: 0, acrossTo: 1, bottomFt: 8 };
+  const scan = (view: RawBalcony['view'], ...obstructions: RawBalcony['obstructions']) =>
+    assembleBalcony({ ...raw, view, obstructions }, { compassDirection: 'E', measuredFt: { length: 12, width: 5 } });
+  const boxedPipe = { ...item, type: 'protrusion' as const, label: 'Boxed pipe' };
+  assert.equal((await scan('railing_on_left', boxedPipe)).obstructions[0].bounds.x, 0.8);
+  assert.equal((await scan('railing_on_right', boxedPipe)).obstructions[0].bounds.x, 0, 'the far end is on the left once you face the railing');
+
+  const profile = await scan('railing_on_right', kerb, beam, boxedPipe);
+  assert.deepEqual(profile.obstructions.map(({ type }) => type), ['ledge', 'protrusion', 'protrusion']);
+  assert.equal(profile.usableAreaSqFt, 48, '60 sq ft less the kerb and the pipe, not the beam');
+  const plans = generateFarmletPlans(profile, MOCK_HOUSEHOLD_PROFILE);
+  assert.equal(plans.length, 3);
+  for (const { structures } of plans) for (const { positionFt: p, sizeFt: s } of structures) {
+    assert.ok(p.z + s.depth / 2 <= 4.5 + 1e-6, 'off the kerb');
+    assert.ok(p.x - s.width / 2 >= 2.4 - 1e-6 || p.z - s.depth / 2 >= 2.5 - 1e-6, 'clear of the pipe');
+  }
 });
 
 test('unreadable photos still give a usable, clearly labelled profile', async () => {

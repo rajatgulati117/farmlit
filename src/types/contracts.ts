@@ -4,6 +4,17 @@ export type HydroSystemType = 'dwc' | 'vertical_tower' | 'nft' | 'dutch_bucket';
 export type CropCategory = 'leafy_green' | 'herb' | 'fruiting';
 export type FrequencyType = 'daily' | 'few_times_week' | 'weekly' | 'occasional';
 export type LanguagePreference = 'en' | 'hi' | 'hinglish';
+export type VoiceLanguage =
+  | LanguagePreference
+  | 'bn'
+  | 'ta'
+  | 'te'
+  | 'mr'
+  | 'gu'
+  | 'kn'
+  | 'ml'
+  | 'pa'
+  | 'or';
 
 export interface SunZone {
   id: string;

@@ -1,13 +1,19 @@
 /** Balcony photos to a BalconyProfile. Gemma 4 (on Sarvam) reads the photos; sunlight.ts does the sun. */
+import { isOverhead } from '@/planner/layout';
 import type { Obstruction } from '@/types/contracts';
 import { chatJson, imageContent, SARVAM_MODELS, type ImageInput, type JsonSchema } from '@/lib/sarvam';
 import { buildSunZones, fetchSunnyShare } from './sunlight';
-import type { BalconyMetadata, MountZone, ScannedBalcony, ShadeLevel } from './types';
+import type { BalconyMetadata, MountZone, ScannedBalcony, ScannedObstruction, ShadeLevel } from './types';
 
-/** What the approved contract adds to Obstruction.type */
-const OBSTRUCTION_TYPES = ['ac_unit', 'door_swing', 'drain', 'railing', 'pillar', 'grill', 'pigeon_net', 'other'] as const;
+const OBSTRUCTION_TYPES = [
+  'ac_unit', 'door_swing', 'drain', 'railing', 'pillar', 'grill', 'pigeon_net', 'ledge', 'protrusion', 'other',
+] as const satisfies readonly Obstruction['type'][];
 type ObstructionType = (typeof OBSTRUCTION_TYPES)[number];
 const PERIMETER: ObstructionType[] = ['railing', 'grill', 'pigeon_net'];
+
+/** Where the camera stood. The code turns this into the contract's left-to-right axis. */
+const VIEWS = ['facing_railing', 'railing_on_right', 'railing_on_left'] as const;
+type View = (typeof VIEWS)[number];
 
 const FALLBACK_FT = { length: 8, width: 4, height: 9 };
 const LIMITS_FT = { length: [2, 40], width: [1.5, 20], height: [6, 14] } as const;
@@ -20,25 +26,37 @@ const boolean = { type: 'boolean' };
 
 const SCHEMA = object({
   isBalcony: boolean,
+  view: { type: 'string', enum: [...VIEWS] },
   lengthFt: number, widthFt: number, heightFt: number,
   hasOverhang: boolean, hasRailing: boolean, hasPowerOutlet: boolean, hasFreeWall: boolean,
   shadeLevel: { type: 'string', enum: ['open', 'partial', 'heavy'] },
   obstructions: {
     type: 'array',
     items: object({
-      type: { type: 'string', enum: [...OBSTRUCTION_TYPES] }, label: { type: 'string' },
-      x: number, z: number, width: number, depth: number,
+      label: { type: 'string' }, type: { type: 'string', enum: [...OBSTRUCTION_TYPES] },
+      alongFrom: number, alongTo: number, acrossFrom: number, acrossTo: number, bottomFt: number, topFt: number,
     }),
   },
   notes: { type: 'array', items: { type: 'string' } },
 });
 
+interface RawObstruction {
+  type: ObstructionType;
+  label: string;
+  /** 0 to 1 along the length: from the left end when facing the railing, otherwise from the camera's end */
+  alongFrom: number; alongTo: number;
+  /** 0 to 1 from the house wall to the railing */
+  acrossFrom: number; acrossTo: number;
+  bottomFt: number; topFt: number;
+}
+
 export interface RawBalcony {
   isBalcony: boolean;
+  view: View;
   lengthFt: number; widthFt: number; heightFt: number;
   hasOverhang: boolean; hasRailing: boolean; hasPowerOutlet: boolean; hasFreeWall: boolean;
   shadeLevel: ShadeLevel;
-  obstructions: { type: ObstructionType; label: string; x: number; z: number; width: number; depth: number }[];
+  obstructions: RawObstruction[];
   notes: string[];
 }
 
@@ -51,10 +69,24 @@ export class NotABalconyError extends Error {
 
 const prompt = (metadata: BalconyMetadata) => `These photos show one Indian apartment balcony. Measure it for a small hydroponic garden.
 
-Imagine standing at the door looking out. length runs left to right along the railing; width runs from the house wall out to the railing; height is floor to ceiling. All in feet.
+view: where the camera stood in the first photo. facing_railing: looking straight out at the railing. railing_on_right or railing_on_left: looking along the balcony, with the railing down that side of the picture.
+
+length is the long side, along the railing. width runs from the house wall to the railing. height is floor to ceiling. All in feet.
 ${metadata.scaleAnchor ? `Scale reference in the photo: ${metadata.scaleAnchor}. Use it to work out sizes.` : 'Judge sizes from familiar objects: a door is about 7 ft tall, a railing about 3.5 ft.'}
 
-obstructions: anything on the floor or edge that takes space (AC outdoor unit, the area a door swings through, drain, pillar, washing machine as "other", grill, pigeon net). Give each as fractions from 0 to 1: x and z are the corner nearest the left end and the house wall, width is along the length, depth is towards the railing.
+obstructions: go around the balcony in order (house wall, far end, railing side, ceiling, floor) and list every item that takes space:
+- ledge: a low raised kerb, step or shelf, including the kerb or parapet a railing stands on
+- protrusion: part of the building that sticks out into the balcony, such as a beam under the ceiling, a boxed-in pipe or a wall that juts out
+- pillar: a column that stands from floor to ceiling
+- door_swing: the floor needed to open or walk through each door, hinged or sliding, about 2.5 ft in front of it
+- ac_unit, drain, grill, pigeon_net
+- other: things such as a stool, washing machine or wall-mounted clothes rack
+Do not list the railing itself, the ceiling slab, or anything outside the balcony.
+Give each item's position as fractions from 0 to 1:
+- alongFrom, alongTo: along the length. If view is facing_railing, 0 is the left end. Otherwise 0 is the end nearest the camera and 1 is the far end. Distant things look small and bunched together, so something close to the far wall is near 1.
+- acrossFrom, acrossTo: 0 is the house wall and 1 is the railing.
+bottomFt, topFt: how high its lowest and highest points are above the floor. 0 means it stands on the floor.
+
 shadeLevel: how much nearby buildings or trees block the sky: open, partial or heavy.
 hasOverhang: true if a slab or roof covers the balcony. Only report a power outlet you can see.
 notes: up to 3 short practical observations. Do not describe people or anything private.
@@ -73,16 +105,19 @@ export async function assembleBalcony(raw: RawBalcony | null, metadata: BalconyM
   const dimensionsFt = { length: size('length', raw?.lengthFt), width: size('width', raw?.widthFt), height: size('height', raw?.heightFt) };
   const { length, width, height } = dimensionsFt;
 
-  const obstructions = (raw?.obstructions ?? []).flatMap((item) => {
-    const x = unit(item.x);
-    const z = unit(item.z);
-    const bounds = { x, z, width: tidy(Math.min(unit(item.width), 1 - x), 2), depth: tidy(Math.min(unit(item.depth), 1 - z), 2) };
+  const obstructions = (raw?.obstructions ?? []).flatMap((item): ScannedObstruction[] => {
+    // Facing the railing with it on your right means turning right, so the far end becomes the left end.
+    const flip = raw?.view === 'railing_on_right';
+    const along = [unit(item.alongFrom), unit(item.alongTo)].map((value) => (flip ? 1 - value : value)).sort((a, b) => a - b);
+    const across = [unit(item.acrossFrom), unit(item.acrossTo)].sort((a, b) => a - b);
+    const bounds = { x: tidy(along[0], 2), z: tidy(across[0], 2), width: tidy(along[1] - along[0], 2), depth: tidy(across[1] - across[0], 2) };
     if (!OBSTRUCTION_TYPES.includes(item.type) || !bounds.width || !bounds.depth) return [];
-    // grill and pigeon_net are approved but may not be in contracts.ts yet.
-    return [{ type: item.type as Obstruction['type'], label: item.label.slice(0, 60), bounds }];
+    const { bottomFt: from, topFt: to } = item;
+    const heightFt = from >= 0 && to > from ? { from: tidy(Math.min(from, height)), to: tidy(Math.min(to, height)) } : undefined;
+    return [{ type: item.type, label: item.label.slice(0, 60), bounds, ...(heightFt && { heightFt }) }];
   });
   const blockedShare = obstructions
-    .filter(({ type }) => !PERIMETER.includes(type as ObstructionType))
+    .filter((item) => !PERIMETER.includes(item.type) && !isOverhead(item))
     .reduce((sum, { bounds }) => sum + bounds.width * bounds.depth, 0);
 
   const shadeLevel = raw?.shadeLevel ?? 'partial';
