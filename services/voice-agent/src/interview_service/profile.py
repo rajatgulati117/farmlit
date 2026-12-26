@@ -10,8 +10,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Optional
 
-from .agenda import Language
+from .languages import Language
 from .models import Facts
+from .phrases import PHRASES
+from .phrases_regional import NEGATIONS, NEGATIVE_ENDINGS
 from .produce import BY_KEY, Produce, find, fold, resolve, to_grams
 
 MAX_ITEMS = 25
@@ -73,8 +75,14 @@ def _frequency(times_per_week: float) -> str:
 
 _NEGATIONS = {
     fold(word)
-    for word in ("no", "not", "never", "don't", "dont", "nahi", "nahin", "mat", "नहीं", "नही", "ना", "मत", "except", "छोड़कर", "अलावा")
+    for word in ("no", "not", "never", "don't", "dont", "nahi", "nahin", "mat", "नहीं", "नही", "ना", "मत", "except", "छोड़कर", "अलावा", *NEGATIONS)
 } | {"don"}
+_NEGATIVE_ENDINGS = tuple(fold(ending) for ending in NEGATIVE_ENDINGS)
+
+
+def _says_no(said: str) -> bool:
+    text = fold(said)
+    return bool(_NEGATIONS & set(text.split())) or any(ending in text for ending in _NEGATIVE_ENDINGS)
 
 
 def _names(items: Iterable[Produce], language: Language) -> str:
@@ -117,12 +125,25 @@ class FarmProfile:
 
         def quoted(quote: str) -> bool:
             words = fold(quote)
-            return bool(words) and f" {words} " in heard
+            if not words:
+                return False
+            # Many Indian languages attach "and", "of" or "in" to a word, and
+            # the model quotes it without. A number must still match exactly.
+            loose = not words[-1].isascii()
+            return (f" {words}" if loose else f" {words} ") in heard
 
-        def food(name: str) -> Optional[Produce]:
+        def food(name: str, quote: str) -> Optional[Produce]:
             known = resolve(name) or next(iter(find(name)), None)
             if known:
                 return known
+            # The model names foods in English and can pick the wrong word:
+            # "பசலைக்கீரை" came back as "Basella". Their own word settles it.
+            quoted_foods = {item.key: item for item in find(quote)}
+            if len(quoted_foods) == 1:
+                return next(iter(quoted_foods.values()))
+            # A scrap of misheard speech ("కూ") became "Kohlrabi".
+            if len(fold(quote)) < 4:
+                return None
             clean = name.strip()[:40]
             return Produce(fold(clean), None, clean) if fold(clean) else None
 
@@ -141,7 +162,7 @@ class FarmProfile:
                 self.care_minutes = round(facts.care.minutes_per_day)
 
         for row in facts.items:
-            produce = food(row.name) if quoted(row.quote) else None
+            produce = food(row.name, row.quote) if quoted(row.quote) else None
             if produce is None or (produce.key not in self.items and len(self.items) >= MAX_ITEMS):
                 continue
             item = self.items.setdefault(produce.key, HeardItem(produce))
@@ -163,7 +184,7 @@ class FarmProfile:
             (facts.does_not_want, "avoid"),
         ):
             for row in rows:
-                produce = food(row.name) if quoted(row.quote) else None
+                produce = food(row.name, row.quote) if quoted(row.quote) else None
                 if produce is None:
                     continue
                 if action == "remove":
@@ -182,7 +203,7 @@ class FarmProfile:
         When a list came in two pieces the model dropped the second piece in 6
         of 8 trials. Anything said with a "no" is left to the model.
         """
-        if _NEGATIONS & set(fold(said).split()):
+        if _says_no(said):
             return False
         elsewhere = {
             produce.key
@@ -214,73 +235,34 @@ class FarmProfile:
         self.details_asked[key] = 2 if settled else self.details_asked.get(key, 0) + 1
 
     def details_question(self, item: HeardItem) -> str:
-        name = item.produce.spoken_name(self.language)
+        lines = PHRASES[self.language]
         if not item.lacks_quantity:
-            return {
-                "en": f"And what do you usually pay for {name}?",
-                "hi": f"और {name} आमतौर पर कितने का आता है?",
-                "hinglish": f"और {name} usually कितने का आता है?",
-            }[self.language]
-        if self.details_asked.get(item.produce.key):
-            return {
-                "en": f"Even a rough idea is fine. How much {name} do you buy in a week?",
-                "hi": f"अंदाज़ा भी चलेगा। हफ़्ते में {name} कितना लग जाता है?",
-                "hinglish": f"अंदाज़ा भी चलेगा। एक हफ़्ते में {name} कितना लग जाता है?",
-            }[self.language]
-        if not self.details_asked:
-            return {
-                "en": f"Let's start with {name}. How much do you buy at a time, how often, and what does it cost?",
-                "hi": f"पहले {name} की बात करते हैं। एक बार में कितना लेते हैं, हफ़्ते में कितनी बार, और कितने का आता है?",
-                "hinglish": f"पहले {name} की बात करते हैं। एक बार में कितना लेते हैं, हफ़्ते में कितनी बार, और कितने का आता है?",
-            }[self.language]
-        return {
-            "en": f"And {name}? How much, how often, and for what price?",
-            "hi": f"और {name}? वो कितना लेते हैं, कितनी बार, और कितने का?",
-            "hinglish": f"और {name}? वो कितना लेते हैं, कितनी बार, और कितने का?",
-        }[self.language]
+            line = lines.ask_price
+        elif self.details_asked.get(item.produce.key):
+            line = lines.ask_roughly
+        else:
+            line = lines.ask_next if self.details_asked else lines.ask_first
+        return line.format(name=item.produce.spoken_name(self.language))
 
     def summary(self) -> str:
         """The read-back. Says only what was heard, and ends by asking."""
-        lang, parts = self.language, []
-        if self.household_size:
-            parts.append({
-                "en": f"{self.household_size} people at home",
-                "hi": f"घर में {self.household_size} लोग हैं",
-                "hinglish": f"घर में {self.household_size} लोग हैं",
-            }[lang])
-        if self.items:
-            names = _names([item.produce for item in list(self.items.values())[:6]], lang)
-            parts.append({"en": f"You buy {names}", "hi": f"आप {names} खरीदते हैं", "hinglish": f"आप {names} खरीदते हैं"}[lang])
-        if self.wants:
-            names = _names(list(self.wants.values())[:4], lang)
-            parts.append({"en": f"You'd love to grow {names}", "hi": f"{names} ज़रूर उगाना है", "hinglish": f"{names} ज़रूर grow करना है"}[lang])
-        if self.avoids:
-            names = _names(list(self.avoids.values())[:4], lang)
-            parts.append({"en": f"You don't want {names}", "hi": f"{names} नहीं चाहिए", "hinglish": f"{names} नहीं चाहिए"}[lang])
-        if self.care_minutes:
-            parts.append({
-                "en": f"You have {self.care_minutes} minutes a day",
-                "hi": f"रोज़ {self.care_minutes} मिनट दे पाएँगे",
-                "hinglish": f"Daily {self.care_minutes} minute दे पाएँगे",
-            }[lang])
-        if self.budget:
-            parts.append({
-                "en": f"And your budget is {self.budget} rupees",
-                "hi": f"और बजट {self.budget} रुपये है",
-                "hinglish": f"और budget {self.budget} रुपये है",
-            }[lang])
+        lines = PHRASES[self.language]
+        said = lambda foods, most: _names(list(foods)[:most], self.language)
+        parts = [
+            line
+            for known, line in (
+                (self.household_size, lines.heard_people.format(n=self.household_size)),
+                (self.items, lines.heard_buys.format(names=said((i.produce for i in self.items.values()), 6))),
+                (self.wants, lines.heard_wants.format(names=said(self.wants.values(), 4))),
+                (self.avoids, lines.heard_avoids.format(names=said(self.avoids.values(), 4))),
+                (self.care_minutes, lines.heard_minutes.format(n=self.care_minutes)),
+                (self.budget, lines.heard_budget.format(n=self.budget)),
+            )
+            if known
+        ]
         if not parts:
-            return {
-                "en": "I did not catch many details. Is there anything you'd like to add?",
-                "hi": "मुझे ज़्यादा जानकारी नहीं मिल पाई। क्या आप कुछ जोड़ना चाहेंगे?",
-                "hinglish": "मुझे ज़्यादा details नहीं मिल पाईं। क्या आप कुछ add करना चाहेंगे?",
-            }[lang]
-        body = (". " if lang == "en" else "। ").join(parts)
-        return {
-            "en": f"Let me check I got that. {body}. Is that right?",
-            "hi": f"एक बार देख लेते हैं। {body}। सही है?",
-            "hinglish": f"एक बार check कर लेते हैं। {body}। सही है?",
-        }[lang]
+            return lines.heard_little
+        return lines.read_back.format(body=f"{lines.full_stop} ".join(parts))
 
     # --- output ------------------------------------------------------------------
 

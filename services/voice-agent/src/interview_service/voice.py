@@ -72,8 +72,11 @@ from pipecat.frames.frames import (
     UserStoppedSpeakingFrame,
     VADUserStartedSpeakingFrame,
     VADUserStoppedSpeakingFrame,
+    STTUpdateSettingsFrame,
+    TTSUpdateSettingsFrame,
 )
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
+from pipecat.services.settings import STTSettings, TTSSettings
 
 from .daily_room import DailyDevelopmentRoom
 from .dialogue import Conversation, Utterance
@@ -82,8 +85,10 @@ from .agenda import AGENDA, LANGUAGES, Language as InterviewLanguage
 from .dialogue import Mission, SlotSpec
 from .engine import InterviewEngine
 from .llm import SarvamModel
+from .languages import fold, requested_language
 from .phrases import FILLERS, NO, PHRASES, REPAIR_UTTERANCES, YES
-from .produce import KEYTERMS
+from .phrases_regional import JOINING
+from .produce import keyterms
 from .audio_witness import BotAudioWitness
 from .backchannel import BackchannelPool
 from .call_recorder import CallRecorder
@@ -134,7 +139,7 @@ REPLY_GAP_SECONDS = 0.35
 LIST_REPLY_GAP_SECONDS = 1.5
 # "प्याज़, टमाटर," and "कैप्सिकम और" say outright that more is coming.
 UNFINISHED_REPLY_GAP_SECONDS = 2.5
-_JOINING_WORDS = frozenset({"और", "aur", "and", "या", "or", "फिर", "plus"})
+_JOINING_WORDS = frozenset({"और", "aur", "and", "या", "or", "फिर", "plus", *JOINING})
 OPEN_ENDED_QUESTIONS = frozenset({"produce", "quantities", "preferences"})
 # Playback after which talking over a question is answering it, not missing it.
 HEARD_ENOUGH_SECONDS = 2.0
@@ -449,9 +454,11 @@ Confirmation = Literal["yes", "no", "unclear"]
 def classify_confirmation(text: str) -> Confirmation:
     """Recognize a compact English/Hinglish confirmation without an LLM call."""
 
-    normalized = " ".join(text.casefold().replace(",", " ").split()).rstrip(".!?।")
+    # Folded, because the same Indian word can be written with different letters.
+    normalized = fold(text)
     yes = {"yes", "yeah", "yep", "correct", "right", "haan", "han"} | YES
     no = {"no", "nope", "wrong", "nahin", "nahi"} | NO
+    yes, no = {fold(word) for word in yes}, {fold(word) for word in no}
     if normalized in yes or normalized.startswith("yes "):
         return "yes"
     if normalized in no or normalized.startswith("no "):
@@ -492,6 +499,9 @@ _REPAIR_UTTERANCES = {
     "phir se",
     "dobara",
 }
+
+
+_FOLDED_REPAIRS = {fold(phrase) for phrase in REPAIR_UTTERANCES}
 
 
 def _echo_words(text: str) -> list[str]:
@@ -585,7 +595,7 @@ def is_repair_request(text: str) -> bool:
     # path was therefore unreachable for the natural way of asking, and the
     # request was recorded as the answer to the question it was asking about.
     normalized = " ".join(text.casefold().strip().split()).rstrip(".!?। ")
-    if normalized in _REPAIR_UTTERANCES or normalized in REPAIR_UTTERANCES:
+    if normalized in _REPAIR_UTTERANCES or fold(text) in _FOLDED_REPAIRS:
         return True
     # "Sorry, question क्या था?" on 2026-12-25 was read as an answer. Short
     # utterances only, so an answer that mentions a question is left alone.
@@ -632,7 +642,7 @@ def _delivery_mission() -> Mission:
         name="farm_interview",
         version=1,
         slots=tuple(
-            SlotSpec(key=spec.key, goal=spec.goal, ask=spec.questions["en"] or spec.goal)
+            SlotSpec(key=spec.key, goal=spec.goal, ask=spec.question("en") or spec.goal)
             for spec in AGENDA
         ),
     )
@@ -669,6 +679,7 @@ class VoiceInterviewProcessor(FrameProcessor):
         self._session = session
         self._language = language
         self._phrases = PHRASES[language]
+        self._on_language_change: Callable[[InterviewLanguage], None] | None = None
         self._seed_items = seed_items or []
         self._low_confidence_threshold = low_confidence_threshold
         self._on_payload = on_payload
@@ -846,6 +857,9 @@ class VoiceInterviewProcessor(FrameProcessor):
     @property
     def language(self) -> InterviewLanguage:
         return self._language
+
+    def on_language_change(self, callback: Callable[[InterviewLanguage], None]) -> None:
+        self._on_language_change = callback
 
     @property
     def payload(self) -> dict | None:
@@ -1612,6 +1626,11 @@ class VoiceInterviewProcessor(FrameProcessor):
                 "this is a bug, not a race]"
             )
             return
+        language = requested_language(answer_text)
+        if language is not None and language != self._language:
+            question = await self._change_language(language)
+            await self._reply(self._phrases.switched, question, REPLY_GAP_SECONDS)
+            return
         # The question this would answer never reached the participant, so
         # this speech cannot be a reply to it. On 2026-11-27 it was taken as
         # one: an afterthought arriving a second after the previous answer tore
@@ -1723,6 +1742,22 @@ class VoiceInterviewProcessor(FrameProcessor):
             if answered in OPEN_ENDED_QUESTIONS
             else REPLY_GAP_SECONDS,
         )
+
+    async def _change_language(self, language: InterviewLanguage) -> str:
+        """Hear, think and speak in another language from here on."""
+        print(f"[changing language: {self._language} -> {language}]")
+        self._language = language
+        self._phrases = PHRASES[language]
+        if self._on_language_change is not None:
+            self._on_language_change(language)
+        spoken = _audio_language(language)
+        # Both services sit either side of this one, and each reconnects or
+        # resends its settings when told.
+        await self.push_frame(
+            STTUpdateSettingsFrame(delta=STTSettings(language=spoken)), FrameDirection.UPSTREAM
+        )
+        await self.push_frame(TTSUpdateSettingsFrame(delta=TTSSettings(language=spoken)))
+        return await asyncio.to_thread(self._session.switch_language, language)
 
     async def _reply(self, acknowledgement: str | None, utterance: str, gap: float) -> None:
         """Say the next line once the participant has really finished.
@@ -2116,7 +2151,8 @@ def _fan_out_verdict(brain: VoiceInterviewProcessor, extra):
 def _audio_language(language: InterviewLanguage):
     from pipecat.transcriptions.language import Language
 
-    return Language.EN_IN if language == "en" else Language.HI_IN
+    code = "hi" if language == "hinglish" else language
+    return Language[f"{code.upper()}_IN"]
 
 
 def _backchannel_filler(sarvam_api_key: str, language: InterviewLanguage):
@@ -2205,11 +2241,13 @@ def build_pipeline(
         sample_rate=STT_SAMPLE_RATE,
         audio_passthrough=True,
         keepalive_timeout=STT_KEEPALIVE_TIMEOUT_SECONDS,
-        keyterms=KEYTERMS,
+        keyterms=keyterms(brain.language),
         settings=SarvamSTTService.Settings(
             model=SARVAM_STT_MODEL, language=_audio_language(brain.language), vad_signals=False
         ),
     )
+    # Sarvam takes these when it connects, which a change of language makes it do.
+    brain.on_language_change(lambda language: setattr(stt, "_keyterms", keyterms(language)))
     turns = UserTurnProcessor(
         user_turn_strategies=UserTurnStrategies(
             # VAD only, deliberately. The default start list is

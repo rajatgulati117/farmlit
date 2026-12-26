@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .agenda import Language
+from .languages import Language
+from .phrases_regional import REGIONAL
+from . import phrases_regional as regional
 
 
 @dataclass(frozen=True)
@@ -29,6 +31,24 @@ class Phrases:
     what_to_change: str
     #: Short noises that promise nothing; 16 characters at most
     backchannels: tuple[str, ...]
+    #: Said on changing to this language mid-call
+    switched: str
+    #: How much, how often and for what price. Each contains {name}
+    ask_price: str
+    ask_roughly: str
+    ask_first: str
+    ask_next: str
+    #: The read-back, one fact at a time, with {n} or {names}
+    heard_people: str
+    heard_buys: str
+    heard_wants: str
+    heard_avoids: str
+    heard_minutes: str
+    heard_budget: str
+    heard_little: str
+    #: Must contain {body}
+    read_back: str
+    full_stop: str
 
 
 PHRASES: dict[Language, Phrases] = {
@@ -48,6 +68,20 @@ PHRASES: dict[Language, Phrases] = {
         no_problem="No problem.",
         what_to_change="Sorry, what should I change, and to what?",
         backchannels=("Mm-hm.", "Okay.", "Right.", "I see."),
+        switched="Sure, let's speak in English.",
+        ask_price="And what do you usually pay for {name}?",
+        ask_roughly="Even a rough idea is fine. How much {name} do you buy in a week?",
+        ask_first="Let's start with {name}. How much do you buy at a time, how often, and what does it cost?",
+        ask_next="And {name}? How much, how often, and for what price?",
+        heard_people="{n} people at home",
+        heard_buys="You buy {names}",
+        heard_wants="You'd love to grow {names}",
+        heard_avoids="You don't want {names}",
+        heard_minutes="You have {n} minutes a day",
+        heard_budget="And your budget is {n} rupees",
+        heard_little="I did not catch many details. Is there anything you'd like to add?",
+        read_back="Let me check I got that. {body}. Is that right?",
+        full_stop=".",
     ),
     "hi": Phrases(
         greeting="नमस्ते! मैं फार्मलिट हूँ। चलिए आपकी बालकनी का बगीचा प्लान करते हैं।",
@@ -65,6 +99,20 @@ PHRASES: dict[Language, Phrases] = {
         no_problem="कोई बात नहीं।",
         what_to_change="Sorry, क्या बदलना है, और कितना करना है?",
         backchannels=("हम्म।", "अच्छा।", "जी।", "ठीक है।"),
+        switched="ठीक है, हिंदी में बात करते हैं।",
+        ask_price="और {name} आमतौर पर कितने का आता है?",
+        ask_roughly="अंदाज़ा भी चलेगा। हफ़्ते में {name} कितना लग जाता है?",
+        ask_first="पहले {name} की बात करते हैं। एक बार में कितना लेते हैं, हफ़्ते में कितनी बार, और कितने का आता है?",
+        ask_next="और {name}? वो कितना लेते हैं, कितनी बार, और कितने का?",
+        heard_people="घर में {n} लोग हैं",
+        heard_buys="आप {names} खरीदते हैं",
+        heard_wants="{names} ज़रूर उगाना है",
+        heard_avoids="{names} नहीं चाहिए",
+        heard_minutes="रोज़ {n} मिनट दे पाएँगे",
+        heard_budget="और बजट {n} रुपये है",
+        heard_little="मुझे ज़्यादा जानकारी नहीं मिल पाई। क्या आप कुछ जोड़ना चाहेंगे?",
+        read_back="एक बार देख लेते हैं। {body}। सही है?",
+        full_stop="।",
     ),
     "hinglish": Phrases(
         greeting="नमस्ते! मैं Farmlit हूँ। चलिए आपका balcony garden plan करते हैं।",
@@ -82,15 +130,34 @@ PHRASES: dict[Language, Phrases] = {
         no_problem="कोई बात नहीं।",
         what_to_change="Sorry, क्या बदलना है, और कितना करना है?",
         backchannels=("हम्म।", "अच्छा।", "जी।", "Okay।"),
+        switched="ठीक है, Hinglish में बात करते हैं।",
+        ask_price="और {name} usually कितने का आता है?",
+        ask_roughly="अंदाज़ा भी चलेगा। एक हफ़्ते में {name} कितना लग जाता है?",
+        ask_first="पहले {name} की बात करते हैं। एक बार में कितना लेते हैं, हफ़्ते में कितनी बार, और कितने का आता है?",
+        ask_next="और {name}? वो कितना लेते हैं, कितनी बार, और कितने का?",
+        heard_people="घर में {n} लोग हैं",
+        heard_buys="आप {names} खरीदते हैं",
+        heard_wants="{names} ज़रूर grow करना है",
+        heard_avoids="{names} नहीं चाहिए",
+        heard_minutes="Daily {n} minute दे पाएँगे",
+        heard_budget="और budget {n} रुपये है",
+        heard_little="मुझे ज़्यादा details नहीं मिल पाईं। क्या आप कुछ add करना चाहेंगे?",
+        read_back="एक बार check कर लेते हैं। {body}। सही है?",
+        full_stop="।",
     ),
+}
+
+PHRASES |= {
+    language: Phrases(**{key: value for key, value in lines.items() if key != "questions"})
+    for language, lines in REGIONAL.items()
 }
 
 #: Whole utterances that ask to hear the question again.
 REPAIR_UTTERANCES = {
     "क्या", "फिर से", "दोबारा", "दुबारा", "फिर से बोलिए", "फिर से बताइए", "एक बार और", "क्या कहा", "सॉरी",
     "क्या बोला", "phir se boliye", "phir se bolo", "ek baar aur", "dubara", "kya kaha", "kya bola", "repeat karo",
-    "repeat kijiye", "repeat कीजिए", "repeat करो",
+    "repeat kijiye", "repeat कीजिए", "repeat करो", *regional.REPAIR,
 }
-FILLERS = {"हम्म", "उम", "अं", "आं", "ऊं"}
-YES = {"हां", "हाँ", "जी", "जी हां", "जी हाँ", "सही", "सही है", "ठीक है", "बिल्कुल", "ji", "ji haan", "sahi hai", "theek hai", "bilkul"}
-NO = {"नहीं", "ना", "जी नहीं", "गलत", "galat", "ji nahi"}
+FILLERS = {"अ", "आ", "हम्म", "उम", "अं", "आं", "ऊं", *regional.FILLERS}
+YES = {"हां", "हाँ", "जी", "जी हां", "जी हाँ", "सही", "सही है", "ठीक है", "बिल्कुल", "ji", "ji haan", "sahi hai", "theek hai", "bilkul", *regional.YES}
+NO = {"नहीं", "ना", "जी नहीं", "गलत", "galat", "ji nahi", *regional.NO}

@@ -8,7 +8,7 @@ from interview_service.engine import InterviewEngine
 from interview_service.llm import MODELS, SarvamModel, inline_schema
 from interview_service.models import TurnDecision
 from interview_service.phrases import PHRASES
-from interview_service.produce import KEYTERMS, find, fold, resolve, to_grams
+from interview_service.produce import find, fold, keyterms, resolve, to_grams
 from interview_service.session import InterviewSession
 
 from .fakes import FULL_INTERVIEW, ScriptedModel, bought, decision
@@ -156,7 +156,7 @@ def test_food_names_match_the_apps():
     assert [p.key for p in find("palak aur patta gobhi")] == ["palak", "cabbage"]
     assert fold("₹1,200। पाँच") == "1200 पाँच"
     assert to_grams(2, "bunch", resolve("palak")) == 500
-    assert 0 < len(KEYTERMS) <= 50
+    assert all(0 < len(keyterms(language)) <= 50 for language in LANGUAGES)
 
 
 def test_the_schema_has_no_references_and_models_fall_back():

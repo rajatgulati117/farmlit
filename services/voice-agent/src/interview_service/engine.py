@@ -16,21 +16,16 @@ from dataclasses import dataclass
 from typing import Any, Callable, Iterable, Optional
 
 from .agenda import AgendaItem, Language, build_agenda
+from .languages import LANGUAGE_STYLE, fold
 from .llm import StructuredModel
 from .models import TurnDecision
 from .phrases import PHRASES
-from .produce import fold
+from .phrases_regional import REGIONAL
+from .produce import find
 from .profile import FarmProfile, HeardItem
 
 logger = logging.getLogger(__name__)
 EventSink = Callable[[str, dict], None]
-
-LANGUAGE_STYLE = {
-    "en": "simple Indian English",
-    "hi": "simple spoken Hindi in Devanagari",
-    "hinglish": "everyday Hinglish: Hindi words in Devanagari, English words in Latin script",
-}
-
 
 @dataclass(frozen=True)
 class EngineQuestion:
@@ -124,7 +119,7 @@ class EngineTurnDriver:
             return self.profile.details_question(self._detail)
         if item.spec.key == "confirm":
             return self.profile.summary()
-        return item.spec.questions[self.profile.language]
+        return item.spec.question(self.profile.language)
 
     def next_question(self) -> Optional[EngineQuestion]:
         if self._pending is not None:
@@ -156,6 +151,16 @@ class EngineTurnDriver:
             self._pending = None
             self.turns -= 1
 
+    def switch_language(self, language: Language) -> None:
+        """Carry on in another language, asking the open question again in it."""
+        self.profile.language = language
+        self._follow_up = None
+        if self._pending is not None:
+            if self._delivery_counted:
+                self._pending.agenda_item.attempts -= 1
+            self._pending = None
+            self.turns -= 1
+
     # --- listening -----------------------------------------------------------
 
     def _read(self, question: str, asked: AgendaItem, answer: str) -> TurnDecision:
@@ -181,6 +186,12 @@ class EngineTurnDriver:
             {"role": "participant", "text": answer},
         ]
         kind, key = decision.answer_kind, item.spec.key
+        rows = decision.facts.items
+        if self._detail is not None and key == "quantities" and len(rows) == 1 and not find(answer):
+            # "Half a kilo, twice a week" names no food, so it is about the one
+            # just asked, whatever the model called it.
+            if fold(rows[0].name) not in fold(answer):
+                rows[0].name = self._detail.produce.name
         changed = self.profile.apply(decision.facts, answer)
         if key in ("produce", "quantities"):  # A late list can land on the next question.
             changed |= self.profile.note_named_foods(decision.facts, answer)
@@ -220,7 +231,11 @@ class EngineTurnDriver:
 
     def _acknowledge(self, decision: TurnDecision) -> None:
         said = _speakable(decision.acknowledgement, 90)
-        if self._last_asked is not None and self._last_asked.spec.key == "quantities":
+        amounts = self._last_asked is not None and self._last_asked.spec.key == "quantities"
+        if amounts or self.profile.language in REGIONAL:
+            # In the regional languages the model's own remarks repeated
+            # themselves and promised that everything would grow well.
+            #
             # Three amounts in a row left the model remarking on coriander
             # being "काफी smart". A person just says "ठीक है" and goes on.
             phrases = PHRASES[self.profile.language]

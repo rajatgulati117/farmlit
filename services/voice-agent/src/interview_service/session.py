@@ -64,6 +64,11 @@ class InterviewSession:
         driver.reconsider()
         return driver.last_acknowledgement, self.next_utterance()
 
+    def switch_language(self, language: Language) -> str:
+        """Change language and return the open question, asked in the new one."""
+        self._require_driver().switch_language(language)
+        return self.next_utterance()
+
     def is_complete(self) -> bool:
         return self._driver is not None and self._driver.is_complete()
 

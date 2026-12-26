@@ -9,8 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal, Mapping
 
-Language = Literal["en", "hi", "hinglish"]
-LANGUAGES: tuple[Language, ...] = ("en", "hi", "hinglish")
+from .languages import LANGUAGES, Language  # noqa: F401 - re-exported
+from .phrases_regional import REGIONAL
 
 
 @dataclass(frozen=True)
@@ -19,6 +19,11 @@ class AgendaSpec:
     goal: str
     questions: Mapping[Language, str]
     max_attempts: int = 2
+
+    def question(self, language: Language) -> str:
+        if language in REGIONAL:
+            return REGIONAL[language]["questions"].get(self.key, "")
+        return self.questions[language]
 
 
 @dataclass
