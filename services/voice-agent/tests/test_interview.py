@@ -299,3 +299,13 @@ def test_late_speech_does_not_bring_back_the_same_question_word_for_word():
     d.append_to_last_answer("but whatever it takes")
     d.reconsider()
     assert d.next_question().text == "Roughly how many rupees?"
+
+
+def test_an_amount_with_no_food_named_goes_only_to_the_food_asked_about():
+    half = [bought(name, "half a kilo", amount=0.5, unit="kg", times=2) for name in ("aloo", "palak")]
+    d, _ = driver(**{"half a kilo twice a week": decision(items=half)})
+    answer(d, "four of us")
+    answer(d, "palak and aloo")
+    answer(d, "half a kilo twice a week")
+    assert d.profile.items["palak"].grams_per_purchase == 500
+    assert d.profile.items["potato"].grams_per_purchase is None

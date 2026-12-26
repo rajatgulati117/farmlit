@@ -192,11 +192,15 @@ class EngineTurnDriver:
         ]
         kind, key = decision.answer_kind, item.spec.key
         rows = decision.facts.items
-        if self._detail is not None and key == "quantities" and len(rows) == 1 and not find(answer):
+        if self._detail is not None and key == "quantities" and rows and not find(answer):
             # "Half a kilo, twice a week" names no food, so it is about the one
-            # just asked, whatever the model called it.
-            if fold(rows[0].name) not in fold(answer):
-                rows[0].name = self._detail.produce.name
+            # just asked, whatever the model called it. A Marathi call once
+            # gave the same amount to all six foods.
+            unnamed = [row for row in rows if fold(row.name) not in fold(answer)]
+            for row in unnamed[1:]:
+                rows.remove(row)
+            if unnamed:
+                unnamed[0].name = self._detail.produce.name
         changed = self.profile.apply(decision.facts, answer)
         # A late list can land on the next question, and "add radish too" at the
         # read-back was praised by the model and then left out.
