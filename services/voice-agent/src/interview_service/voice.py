@@ -131,7 +131,10 @@ SARVAM_TTS_PACE = 1.0
 # foods followed. The reply is worked out during this pause and thrown away if
 # they go on, so waiting costs little when they really have finished.
 REPLY_GAP_SECONDS = 0.35
-LIST_REPLY_GAP_SECONDS = 1.1
+LIST_REPLY_GAP_SECONDS = 1.5
+# "प्याज़, टमाटर," and "कैप्सिकम और" say outright that more is coming.
+UNFINISHED_REPLY_GAP_SECONDS = 2.5
+_JOINING_WORDS = frozenset({"और", "aur", "and", "या", "or", "फिर", "plus"})
 OPEN_ENDED_QUESTIONS = frozenset({"produce", "quantities", "preferences"})
 # Playback after which talking over a question is answering it, not missing it.
 HEARD_ENOUGH_SECONDS = 2.0
@@ -503,6 +506,12 @@ def _echo_words(text: str) -> list[str]:
         )
         if word
     ]
+
+
+def sounds_unfinished(text: str) -> bool:
+    """Whether an answer stops at a comma or on a joining word."""
+    words = _echo_words(text)
+    return text.rstrip().endswith((",", "،")) or bool(words and words[-1] in _JOINING_WORDS)
 
 
 def _same_word(heard: str, said: str) -> bool:
@@ -1694,7 +1703,11 @@ class VoiceInterviewProcessor(FrameProcessor):
         await self._reply(
             acknowledgement,
             utterance,
-            LIST_REPLY_GAP_SECONDS if answered in OPEN_ENDED_QUESTIONS else REPLY_GAP_SECONDS,
+            UNFINISHED_REPLY_GAP_SECONDS
+            if sounds_unfinished(answer_text)
+            else LIST_REPLY_GAP_SECONDS
+            if answered in OPEN_ENDED_QUESTIONS
+            else REPLY_GAP_SECONDS,
         )
 
     async def _reply(self, acknowledgement: str | None, utterance: str, gap: float) -> None:

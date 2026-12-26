@@ -21,7 +21,7 @@ from pipecat.processors.frame_processor import FrameDirection
 from interview_service import voice
 from interview_service.engine import InterviewEngine
 from interview_service.session import InterviewSession
-from interview_service.voice import VoiceInterviewProcessor, is_repair_request
+from interview_service.voice import VoiceInterviewProcessor, is_repair_request, sounds_unfinished
 
 from .fakes import ScriptedModel, bought, decision
 
@@ -113,3 +113,9 @@ async def test_silence_brings_the_question_back_but_not_for_ever(call):
 def test_asking_what_the_question_was_is_not_an_answer():
     assert is_repair_request("Sorry, question क्या था?")
     assert not is_repair_request("ये first time होगा।")
+
+
+def test_a_trailing_comma_or_and_means_more_is_coming():
+    assert sounds_unfinished("प्याज़, टमाटर,")
+    assert sounds_unfinished("कैप्सिकम। और")
+    assert not sounds_unfinished("ये सब काफी खरीदते हैं।")
