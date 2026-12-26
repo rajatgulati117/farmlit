@@ -182,7 +182,7 @@ class EngineTurnDriver:
         ]
         kind, key = decision.answer_kind, item.spec.key
         changed = self.profile.apply(decision.facts, answer)
-        if key == "produce":
+        if key in ("produce", "quantities"):  # A late list can land on the next question.
             changed |= self.profile.note_named_foods(decision.facts, answer)
         if key == "confirm" and not changed and _new_number(question, answer):
             # "बजट 6000 कर दो" came back with no budget in 1 of 4 trials, and
@@ -246,7 +246,7 @@ class EngineTurnDriver:
             full = f'{entry["text"]} {addition}'
             decision = self._read(question, self._last_asked or self.agenda[0], full)
             changed = self.profile.apply(decision.facts, full)
-            if self._last_asked is not None and self._last_asked.spec.key == "produce":
+            if self._last_asked is not None and self._last_asked.spec.key in ("produce", "quantities"):
                 changed |= self.profile.note_named_foods(decision.facts, full)
             self._acknowledge(decision)
         except RuntimeError as error:

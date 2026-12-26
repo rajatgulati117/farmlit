@@ -236,3 +236,12 @@ def test_a_correction_the_model_misses_is_not_lost():
     assert not d.is_complete()
     assert "change" in d.next_question().text.lower() or "बदलना" in d.next_question().text
     assert d.profile.budget == 5000
+
+
+def test_the_rest_of_a_list_is_kept_when_it_answers_the_next_question():
+    d, _ = driver(**{"dhaniya and lettuce": decision()})
+    answer(d, "four of us")
+    answer(d, "palak and aloo")
+    assert d.next_question().agenda_item.spec.key == "quantities"
+    answer(d, "dhaniya and lettuce")
+    assert {"palak", "dhaniya", "lettuce"} <= set(d.profile.items)
