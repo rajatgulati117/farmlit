@@ -9,7 +9,8 @@ import { prepareImageForVision } from '@/lib/clientMedia';
 const DIRECTIONS: CompassDirection[] = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 
 export function BalconyScanModal() {
-  const { activeModal, setActiveModal, setBalcony } = useFarmletStore();
+  const { activeModal, setActiveModal, setBalcony, setUploadedBalconyPhoto } =
+    useFarmletStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [files, setFiles] = useState<File[]>([]);
@@ -61,6 +62,11 @@ export function BalconyScanModal() {
         throw new Error(data.error ?? 'Balcony scan failed (check SARVAM_API_KEY).');
       }
 
+      if (images[0]) {
+        setUploadedBalconyPhoto(
+          `data:${images[0].mimeType};base64,${images[0].base64}`
+        );
+      }
       setBalcony(data.balcony);
       setActiveModal(null);
     } catch (err) {

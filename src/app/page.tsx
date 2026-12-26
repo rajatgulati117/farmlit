@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import {
   Sprout,
@@ -13,9 +13,12 @@ import {
   CalendarCheck,
   Stethoscope,
   RotateCcw,
+  Box,
+  Sparkles,
 } from 'lucide-react';
 import { useFarmletStore, type ActiveTab } from '@/store/useFarmletStore';
 import { SceneHUD } from '@/components/three/SceneHUD';
+import { ConceptRenderView } from '@/components/three/ConceptRenderView';
 import { PlansPanel } from '@/components/dashboard/PlansPanel';
 import { BomChecklist } from '@/components/dashboard/BomChecklist';
 import { RoiTracker } from '@/components/dashboard/RoiTracker';
@@ -58,7 +61,13 @@ export default function HomePage() {
     selectedPlanId,
     xrayMode,
     showSunHeatmap,
+    showHazardZones,
     sunHourOfDay,
+    cameraPreset,
+    cameraRequestNonce,
+    setInspectedItem,
+    studioViewMode,
+    setStudioViewMode,
     activeTab,
     setActiveTab,
     setActiveModal,
@@ -67,6 +76,10 @@ export default function HomePage() {
   } = useFarmletStore();
 
   const selectedPlan = plans.find((p) => p.id === selectedPlanId) ?? plans[0];
+
+  useEffect(() => {
+    void useFarmletStore.persist.rehydrate();
+  }, []);
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-[#0b1410] text-emerald-50">
@@ -136,35 +149,63 @@ export default function HomePage() {
 
       {/* Main Split Workspace */}
       <main className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        {/* Left/Top: 3D Balcony Studio */}
+        {/* Left/Top: 3D Balcony Studio + AI Studio Render */}
         <section className="relative h-[44vh] w-full shrink-0 border-b border-emerald-500/15 lg:h-full lg:flex-1 lg:border-b-0 lg:border-r">
-          <SceneHUD />
-          {selectedPlan ? (
-            <BalconyScene
-              balcony={balcony}
-              plan={selectedPlan}
-              crops={crops}
-              xrayMode={xrayMode}
-              showSunHeatmap={showSunHeatmap}
-              sunHourOfDay={sunHourOfDay}
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center bg-[#08110d] text-xs text-slate-400">
-              No plan fits the current constraints.
+          {/* Top-Center Mode Switcher: 3D CAD Studio vs AI Studio Render */}
+          <div className="pointer-events-none absolute inset-x-0 top-3.5 z-30 flex justify-center">
+            <div className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-white/20 bg-slate-950/75 p-1 shadow-xl backdrop-blur-xl">
+              <button
+                type="button"
+                onClick={() => setStudioViewMode('3d')}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                  studioViewMode === '3d'
+                    ? 'bg-white text-stone-900 shadow-sm'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <Box className="h-3 w-3" />
+                3D CAD
+              </button>
+              <button
+                type="button"
+                onClick={() => setStudioViewMode('render')}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                  studioViewMode === 'render'
+                    ? 'bg-emerald-400 text-slate-950 shadow-sm'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <Sparkles className="h-3 w-3" />
+                AI Render
+              </button>
             </div>
-          )}
-          <div className="pointer-events-none absolute bottom-3 left-4 rounded-lg bg-slate-950/75 px-2.5 py-1 text-[10px] text-slate-400 backdrop-blur">
-            Drag to orbit · Scroll to zoom
-            {selectedPlan && (
-              <>
-                {' '}
-                · Active:{' '}
-                <span className="font-medium text-emerald-300">
-                  {selectedPlan.title}
-                </span>
-              </>
-            )}
           </div>
+
+          {studioViewMode === 'render' ? (
+            <ConceptRenderView />
+          ) : (
+            <>
+              <SceneHUD />
+              {selectedPlan ? (
+                <BalconyScene
+                  balcony={balcony}
+                  plan={selectedPlan}
+                  crops={crops}
+                  xrayMode={xrayMode}
+                  showSunHeatmap={showSunHeatmap}
+                  showHazardZones={showHazardZones}
+                  sunHourOfDay={sunHourOfDay}
+                  cameraPreset={cameraPreset}
+                  cameraRequestNonce={cameraRequestNonce}
+                  onInspect={setInspectedItem}
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center bg-[#08110d] text-xs text-slate-400">
+                  No plan fits the current constraints.
+                </div>
+              )}
+            </>
+          )}
         </section>
 
         {/* Right/Bottom: Dashboard & Coach Panel */}

@@ -31,7 +31,7 @@ export interface MountZone {
 }
 
 export interface Obstruction {
-  type: 'ac_unit' | 'door_swing' | 'drain' | 'railing' | 'pillar' | 'grill' | 'pigeon_net' | 'other';
+  type: 'ac_unit' | 'door_swing' | 'drain' | 'railing' | 'pillar' | 'grill' | 'pigeon_net' | 'ledge' | 'protrusion' | 'other';
   label: string;
   bounds: { x: number; z: number; width: number; depth: number };
 }

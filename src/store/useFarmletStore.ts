@@ -21,6 +21,16 @@ import { generateCareSchedule, generateFarmletPlans } from '@/planner';
 
 export type ActiveTab = 'plans' | 'bom' | 'roi' | 'coach' | 'doctor';
 export type ActiveModal = 'voice' | 'balcony' | 'bill' | null;
+export type CameraPreset = 'iso' | 'blueprint' | 'plumbing' | 'eye';
+export type StudioViewMode = '3d' | 'render';
+
+export interface InspectedItem {
+  kind: 'pod' | 'structure' | 'obstacle';
+  title: string;
+  subtitle: string;
+  stats: { label: string; value: string }[];
+  note?: string;
+}
 
 function buildSchedules(
   plans: FarmletPlan[],
@@ -41,6 +51,10 @@ const initialSchedules = buildSchedules(
   initialPlans,
   MOCK_HOUSEHOLD_PROFILE.preferredLanguage
 );
+const defaultPlanId =
+  initialPlans.find((p) => p.id === 'vertical_tower')?.id ??
+  initialPlans[0]?.id ??
+  'vertical_tower';
 
 interface FarmletState {
   balcony: BalconyProfile;
@@ -57,8 +71,14 @@ interface FarmletState {
   // 3D viewport toggles
   xrayMode: boolean;
   showSunHeatmap: boolean;
+  showHazardZones: boolean;
   showLabels: boolean;
   sunHourOfDay: number;
+  cameraPreset: CameraPreset;
+  cameraRequestNonce: number;
+  inspectedItem: InspectedItem | null;
+  studioViewMode: StudioViewMode;
+  uploadedBalconyPhoto: string | null;
 
   // UI state
   activeTab: ActiveTab;
@@ -71,8 +91,13 @@ interface FarmletState {
   setActiveModal: (modal: ActiveModal) => void;
   toggleXrayMode: () => void;
   toggleSunHeatmap: () => void;
+  toggleHazardZones: () => void;
   toggleLabels: () => void;
   setSunHourOfDay: (hour: number) => void;
+  setCameraPreset: (preset: CameraPreset) => void;
+  setInspectedItem: (item: InspectedItem | null) => void;
+  setStudioViewMode: (mode: StudioViewMode) => void;
+  setUploadedBalconyPhoto: (dataUrl: string | null) => void;
   toggleTaskCompleted: (taskId: string) => void;
   toggleBomChecked: (key: string) => void;
   setBalcony: (balcony: BalconyProfile) => void;
@@ -91,7 +116,7 @@ export const useFarmletStore = create<FarmletState>()(
       household: MOCK_HOUSEHOLD_PROFILE,
       crops: CROPS,
       plans: initialPlans,
-      selectedPlanId: initialPlans[0]?.id ?? 'vertical_tower',
+      selectedPlanId: defaultPlanId,
       careSchedules: initialSchedules,
       completedTaskIds: [],
       checkedBomKeys: [],
@@ -99,22 +124,40 @@ export const useFarmletStore = create<FarmletState>()(
       isDemoMode: true,
 
       xrayMode: false,
-      showSunHeatmap: true,
-      showLabels: true,
+      showSunHeatmap: false,
+      showHazardZones: true,
+      showLabels: false,
       sunHourOfDay: 10,
+      cameraPreset: 'iso',
+      cameraRequestNonce: 0,
+      inspectedItem: null,
+      studioViewMode: '3d',
+      uploadedBalconyPhoto: null,
 
       activeTab: 'plans',
       activeModal: null,
       isVoiceActive: false,
 
-      setSelectedPlanId: (id) => set({ selectedPlanId: id }),
+      setSelectedPlanId: (id) =>
+        set({ selectedPlanId: id, inspectedItem: null }),
       setActiveTab: (tab) => set({ activeTab: tab }),
       setActiveModal: (activeModal) => set({ activeModal }),
       toggleXrayMode: () => set((s) => ({ xrayMode: !s.xrayMode })),
       toggleSunHeatmap: () =>
         set((s) => ({ showSunHeatmap: !s.showSunHeatmap })),
+      toggleHazardZones: () =>
+        set((s) => ({ showHazardZones: !s.showHazardZones })),
       toggleLabels: () => set((s) => ({ showLabels: !s.showLabels })),
       setSunHourOfDay: (hour) => set({ sunHourOfDay: hour }),
+      setCameraPreset: (cameraPreset) =>
+        set((s) => ({
+          cameraPreset,
+          cameraRequestNonce: s.cameraRequestNonce + 1,
+        })),
+      setInspectedItem: (inspectedItem) => set({ inspectedItem }),
+      setStudioViewMode: (studioViewMode) => set({ studioViewMode }),
+      setUploadedBalconyPhoto: (uploadedBalconyPhoto) =>
+        set({ uploadedBalconyPhoto }),
 
       toggleTaskCompleted: (taskId) =>
         set((s) => ({
@@ -141,6 +184,7 @@ export const useFarmletStore = create<FarmletState>()(
             plans,
             selectedPlanId,
             careSchedules: buildSchedules(plans, s.household.preferredLanguage),
+            inspectedItem: null,
             isDemoMode: false,
           };
         }),
@@ -222,11 +266,13 @@ export const useFarmletStore = create<FarmletState>()(
           completedTaskIds: [],
           checkedBomKeys: [],
           leafDiagnosis: MOCK_LEAF_DIAGNOSIS,
+          inspectedItem: null,
           isDemoMode: true,
         }),
     }),
     {
-      name: 'farmlit-storage-v1',
+      name: 'farmlit-storage-v2',
+      skipHydration: true,
       partialize: (state) => ({
         balcony: state.balcony,
         household: state.household,
