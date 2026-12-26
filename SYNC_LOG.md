@@ -126,3 +126,5 @@ await call.join({ url: roomUrl, token });
 4. **Restart the voice service** on port 8788.
 
 Tested: one spoken conversation and one live call in each new language, with synthetic callers. No native speaker has checked the wording. Also fixed: an answer that repeats the question's words while the bot is talking is no longer dropped as echo.
+
+[2026-12-26 15:50] [Claude Code] Built: Fixes from Raj's 3-minute live test. Foods added at the final read-back are now kept and read back again, prices given per kilo are stored as `weeklySpendInr`, and a range of minutes is stored | Why: Raj's call dropped "radish", "10-15 minute" and three prices | Files: `services/voice-agent/` | Next/Needs: restart the voice service on port 8788 to load it. The message shape is unchanged.

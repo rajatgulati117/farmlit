@@ -34,6 +34,7 @@ class BoughtItem(StrictModel):
     unit: Literal["g", "kg", "pav", "bunch", "piece", "unknown"]
     times_per_week: float
     spend_inr_per_purchase: float
+    price_inr_per_kg: float
     spoken_quantity: str
     quote: str
 

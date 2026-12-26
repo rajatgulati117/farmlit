@@ -27,6 +27,10 @@ from .profile import FarmProfile, HeardItem
 logger = logging.getLogger(__name__)
 EventSink = Callable[[str, dict], None]
 
+#: Questions whose answers are searched for foods the model left out.
+LISTS_FOODS = ("produce", "quantities", "confirm")
+
+
 @dataclass(frozen=True)
 class EngineQuestion:
     text: str
@@ -55,6 +59,7 @@ class EngineTurnDriver:
         self.last_acknowledgement: Optional[str] = None
         self._pending: Optional[EngineQuestion] = None
         self._delivery_counted = False
+        self._asked_again = False  # Preferences, once, when something else was said.
         self._follow_up: Optional[str] = None
         self._detail: Optional[HeardItem] = None
         self._last_asked: Optional[AgendaItem] = None
@@ -193,7 +198,9 @@ class EngineTurnDriver:
             if fold(rows[0].name) not in fold(answer):
                 rows[0].name = self._detail.produce.name
         changed = self.profile.apply(decision.facts, answer)
-        if key in ("produce", "quantities"):  # A late list can land on the next question.
+        # A late list can land on the next question, and "add radish too" at the
+        # read-back was praised by the model and then left out.
+        if key in LISTS_FOODS:
             changed |= self.profile.note_named_foods(decision.facts, answer)
         if key == "confirm" and not changed and _new_number(question, answer):
             # "बजट 6000 कर दो" came back with no budget in 1 of 4 trials, and
@@ -216,23 +223,39 @@ class EngineTurnDriver:
             pass  # One food's answer never closes the topic for the others.
         elif kind in ("none", "unsure"):
             item.covered = True
-        elif key == "preferences" or key == "care":
+        elif key == "preferences":
+            # The end of a price can land here; that has not answered it.
+            item.covered = item.covered or (kind == "substantive" and not changed)
+            if changed and not item.covered and not self._asked_again:
+                self._asked_again = True
+                item.attempts -= 1
+        elif key == "care":
             item.covered = item.covered or kind == "substantive"
         # For the rest, `_settle` decides: a model calling an answer
         # substantive is not enough when no value came out of it.
 
-        follow_up = _speakable(decision.follow_up_question, 180)
-        asks_once = follow_up.count("?") + follow_up.count("？") == 1
-        self._follow_up = follow_up if kind == "thin" and asks_once and item.status == "uncovered" else None
+        self._follow_up = self._clarify(decision, kind, item)
         self._acknowledge(decision)
         self._pending = None
         logger.info("answered %s: %s, now %s", key, kind, item.status)
         self._publish(user_text=answer)
 
+    def _clarify(self, decision: TurnDecision, kind: str, item: AgendaItem) -> Optional[str]:
+        """The model's own clarifying question, when there is still something to clarify."""
+        text = _speakable(decision.follow_up_question, 180)
+        asks_once = text.count("?") + text.count("？") == 1
+        if kind != "thin" or not asks_once or item.status != "uncovered":
+            return None
+        if item.spec.key == "quantities" and self._detail is not None:
+            if not (self._detail.lacks_quantity or self._detail.lacks_price):
+                return None
+        return text
+
     def _acknowledge(self, decision: TurnDecision) -> None:
         said = _speakable(decision.acknowledgement, 90)
         amounts = self._last_asked is not None and self._last_asked.spec.key == "quantities"
-        if amounts or self.profile.language in REGIONAL:
+        checked = self._last_asked is not None and self._last_asked.spec.key == "confirm"
+        if amounts or checked or self.profile.language in REGIONAL:
             # In the regional languages the model's own remarks repeated
             # themselves and promised that everything would grow well.
             #
@@ -256,12 +279,13 @@ class EngineTurnDriver:
         entry = next((e for e in reversed(self.transcript) if e["role"] == "participant"), None)
         if not addition or entry is None:
             return False
+        decision = None
         try:
             question = self.transcript[self.transcript.index(entry) - 1]["text"]
             full = f'{entry["text"]} {addition}'
             decision = self._read(question, self._last_asked or self.agenda[0], full)
             changed = self.profile.apply(decision.facts, full)
-            if self._last_asked is not None and self._last_asked.spec.key in ("produce", "quantities"):
+            if self._last_asked is not None and self._last_asked.spec.key in LISTS_FOODS:
                 changed |= self.profile.note_named_foods(decision.facts, full)
             self._acknowledge(decision)
         except RuntimeError as error:
@@ -273,6 +297,9 @@ class EngineTurnDriver:
                 self._last_asked.covered = False
             self._settle()
             self._publish(user_text=addition)
+        if decision is not None and self._last_asked is not None and not self._delivery_counted:
+            # Without this the same question came back word for word.
+            self._follow_up = self._clarify(decision, decision.answer_kind, self._last_asked)
         return True
 
 
@@ -305,16 +332,16 @@ def system_prompt(profile: FarmProfile, item: AgendaItem) -> str:
 
 facts: record only what the LATEST answer says, whichever question it answers. Every quote must be copied exactly, character for character, from the latest answer. If something was not said, use 0, "unknown", "" or an empty list.
 - household_size: people who eat at home.
-- items: every vegetable, herb and fruit they say they BUY, including ones already known. amount and unit are for one purchase: "ek gaddi" is 1 bunch, "aadha kilo" is 0.5 kg, "ek pav" or "paav" is 1 pav. times_per_week is how often they buy it: daily is 7, "hafte mein do baar" is 2, weekly is 1, once a month is 0.25, not said is 0. spend_inr_per_purchase is the total rupees for one purchase: 2 bunches at 20 rupees each is 40. If they give details for foods already known, list those foods again by name.
+- items: every vegetable, herb and fruit they say they BUY, including ones already known. amount and unit are for one purchase: "ek gaddi" is 1 bunch, "aadha kilo" is 0.5 kg, "ek pav" or "paav" is 1 pav. times_per_week is how often they buy it: daily is 7, "hafte mein do baar" is 2, weekly is 1, once a month is 0.25, not said is 0. spend_inr_per_purchase is the total rupees for one purchase: 2 bunches at 20 rupees each is 40. price_inr_per_kg is only for a rate: "25-30 ka kilo" is 27.5, "20-25 rupaye 100 gram" is 225; otherwise 0. For any range use the middle. If they give details for foods already known, list those foods again by name.
 - removed_items: foods they say they do not buy after all.
 - wants_to_grow and does_not_want: foods they would love to grow, or do not want grown. Do not also put these in items unless they say they buy them.
 - experience: beginner (never grew plants), diy_comfortable (some pots, or handy with tools), experienced (hydroponics or serious gardening).
-- care: who will look after the garden, in their words, and minutes per day ("aadha ghanta" is 30).
+- care: who will look after the garden, in their words, and minutes per day ("aadha ghanta" is 30, "10-15 minute" is 12). If they will not do it every day, use the minutes on a day they do.
 - setup_budget_inr: rupees they can spend to set it up ("paanch hazaar" is 5000).
 
 answer_kind judges the latest answer against the question just asked:
 - substantive: it answers the question. none: a clear "no" or "nothing". unsure: they do not know.
-- thin: it needs one clarification. evasive: they put it off or ask you something. unintelligible: garbled or unrelated.
+- thin: it needs one clarification, such as a budget with no figure. evasive: they put it off or ask you something. unintelligible: garbled or unrelated.
 - If the question was whether a summary is right, plain agreement is substantive, a correction with details is substantive, and "no" with no details is thin.
 
 acknowledgement: how a friendly neighbour who loves plants would react, in {style}, at most 6 words. Never repeat back their foods, numbers or prices, never judge them, and do not start the way your earlier lines did. No question, no praise, no promise that something can be grown. Use "" when a reaction would sound forced.

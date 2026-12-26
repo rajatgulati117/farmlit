@@ -20,10 +20,10 @@ def decision(kind="substantive", ack="Noted, thank you.", follow_up="", **facts)
     )
 
 
-def bought(name, quote=None, amount=0, unit="unknown", times=0, spend=0) -> dict:
+def bought(name, quote=None, amount=0, unit="unknown", times=0, spend=0, per_kg=0) -> dict:
     return {
         "name": name, "amount": amount, "unit": unit, "times_per_week": times,
-        "spend_inr_per_purchase": spend, "spoken_quantity": "", "quote": quote or name,
+        "spend_inr_per_purchase": spend, "price_inr_per_kg": per_kg, "spoken_quantity": "", "quote": quote or name,
     }
 
 

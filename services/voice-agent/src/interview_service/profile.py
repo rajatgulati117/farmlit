@@ -30,6 +30,7 @@ class HeardItem:
     frequency: Optional[str] = None
     spoken_quantity: Optional[str] = None
     spend_per_purchase: Optional[float] = None
+    price_per_kg: Optional[float] = None  # What they pay, not the usual price.
     weekly_grams: Optional[float] = None
     weekly_spend: Optional[float] = None
 
@@ -39,7 +40,7 @@ class HeardItem:
 
     @property
     def lacks_price(self) -> bool:
-        return self.weekly_spend is None and self.spend_per_purchase is None
+        return self.weekly_spend is None and self.spend_per_purchase is None and self.price_per_kg is None
 
     def as_state(self) -> dict[str, Any]:
         spend, weekly, times = self.weekly_spend, self.weekly_grams, self.times_per_week
@@ -47,6 +48,8 @@ class HeardItem:
             spend = round(self.spend_per_purchase * (times or 1))
         if self.grams_per_purchase and times:
             weekly = round(self.grams_per_purchase * times)
+        if spend is None and self.price_per_kg and weekly:
+            spend = round(self.price_per_kg * weekly / 1000)
         values = {
             "priceInrPerKg": self.produce.price_inr_per_kg,
             "gramsPerPurchase": self.grams_per_purchase,
@@ -170,13 +173,17 @@ class FarmProfile:
                 item.times_per_week = row.times_per_week
                 item.frequency = _frequency(row.times_per_week)
             grams = to_grams(row.amount, row.unit, produce)
-            if grams:
+            rate = row.price_inr_per_kg if 1 <= row.price_inr_per_kg <= 5000 else None
+            if rate:
+                item.price_per_kg, item.spend_per_purchase, item.weekly_spend = rate, None, None
+            # "₹60-70 a kilo" is a price; its kilo is not how much they buy.
+            if grams and not (rate and item.grams_per_purchase and not row.times_per_week):
                 # What they just said replaces an earlier answer or a bill.
                 item.grams_per_purchase, item.source = grams, "voice"
                 item.spoken_quantity = row.spoken_quantity.strip() if quoted(row.spoken_quantity) else None
                 item.weekly_grams = item.weekly_spend = None
-            if 1 <= row.spend_inr_per_purchase <= 5000:
-                item.spend_per_purchase = row.spend_inr_per_purchase
+            if not rate and 1 <= row.spend_inr_per_purchase <= 5000:
+                item.spend_per_purchase, item.price_per_kg = row.spend_inr_per_purchase, None
 
         for rows, action in (
             (facts.removed_items, "remove"),
@@ -252,7 +259,7 @@ class FarmProfile:
             line
             for known, line in (
                 (self.household_size, lines.heard_people.format(n=self.household_size)),
-                (self.items, lines.heard_buys.format(names=said((i.produce for i in self.items.values()), 6))),
+                (self.items, lines.heard_buys.format(names=said((i.produce for i in self.items.values()), 8))),
                 (self.wants, lines.heard_wants.format(names=said(self.wants.values(), 4))),
                 (self.avoids, lines.heard_avoids.format(names=said(self.avoids.values(), 4))),
                 (self.care_minutes, lines.heard_minutes.format(n=self.care_minutes)),

@@ -245,3 +245,57 @@ def test_the_rest_of_a_list_is_kept_when_it_answers_the_next_question():
     assert d.next_question().agenda_item.spec.key == "quantities"
     answer(d, "dhaniya and lettuce")
     assert {"palak", "dhaniya", "lettuce"} <= set(d.profile.items)
+
+
+# --- Raj's call on 2026-12-26 ---------------------------------------------------
+
+
+def up_to(d, key):
+    for line in FULL_INTERVIEW:
+        if d.next_question().agenda_item.spec.key == key:
+            return
+        answer(d, line)
+
+
+def test_foods_added_at_the_read_back_are_kept_and_read_back_again():
+    d, _ = driver(**{"yes, add radish too": decision(ack="Lovely additions.")})
+    up_to(d, "confirm")
+    answer(d, "yes, add radish too")
+    assert "radish" in d.profile.items
+    assert d.last_acknowledgement != "Lovely additions."
+    assert "radish" in d.next_question().text.lower()
+    answer(d, "yes that is right")
+    assert d.is_complete()
+
+
+def test_a_price_per_kilo_is_a_price_and_not_an_amount():
+    d, _ = driver(**{
+        "palak one kilo a week": decision(items=[bought("palak", amount=1.5, unit="kg", times=1)]),
+        "palak 60-70 a kilo": decision(items=[bought("palak", amount=1, unit="kg", per_kg=65)]),
+    })
+    answer(d, "four of us")
+    answer(d, "palak and aloo")
+    answer(d, "palak one kilo a week")
+    d.profile.apply(d.engine.model.answers["palak 60-70 a kilo"].facts, "palak 60-70 a kilo")
+    palak = d.profile.items["palak"].as_state()
+    assert (palak["weeklyGrams"], palak["weeklySpendInr"]) == (1500, 98)
+
+
+def test_the_end_of_a_price_does_not_answer_what_they_want_to_grow():
+    d, _ = driver(**{"20 for the palak": decision(items=[bought("palak", spend=20)])})
+    up_to(d, "preferences")
+    answer(d, "20 for the palak")
+    assert d.next_question().agenda_item.spec.key == "preferences"
+
+
+def test_late_speech_does_not_bring_back_the_same_question_word_for_word():
+    d, _ = driver(**{
+        "not much": decision("thin"),
+        "not much but whatever it takes": decision("thin", follow_up="Roughly how many rupees?"),
+    })
+    up_to(d, "budget")
+    answer(d, "not much")
+    d.next_question()
+    d.append_to_last_answer("but whatever it takes")
+    d.reconsider()
+    assert d.next_question().text == "Roughly how many rupees?"
