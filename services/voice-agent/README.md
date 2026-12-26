@@ -1,6 +1,6 @@
 # Farmlit voice agent
 
-The live voice interview: a Daily audio call with a bot that asks Farmlit's eight-step agenda (seven questions and a read-back) in English, Hindi or Hinglish. The voice layer comes from Alfred; the brain runs on Sarvam only.
+The live voice interview: a Daily audio call with a bot that asks Farmlit's eight-step agenda (seven questions and a read-back) in 12 languages: English, Hindi, Hinglish, Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi and Odia. A caller can change language by asking. The voice layer comes from Alfred; the brain runs on Sarvam only.
 
 Browser → Daily → Saaras v4 (speech to text) → `sarvam-105b-conversations` (understanding) → Bulbul v4 Flash (speech) → Daily → browser
 
