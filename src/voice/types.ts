@@ -1,4 +1,5 @@
 import type { FrequencyType, HouseholdConsumeProfile, LanguagePreference, ProduceConsumptionItem } from '@/types/contracts';
+import type { RegionalLanguage } from '@/data/crop-names';
 
 /**
  * Approved additions, kept here until `contracts.ts` has them (see SYNC_LOG.md).
@@ -25,6 +26,9 @@ export type SlotKey = 'householdSize' | 'produce' | 'quantities' | 'experience' 
 /** The words that justify a stored value. No quote, no value. */
 export interface Evidence { turn: number; quote: string }
 export interface Known<T> { value: T; evidence: Evidence }
+
+/** What the live call can be held in. Proposed for `contracts.ts` (see SYNC_LOG.md). */
+export type VoiceLanguage = LanguagePreference | RegionalLanguage;
 
 export interface HeardItem {
   key: string;
@@ -71,7 +75,7 @@ export interface LiveInterviewMessage {
   pending: string | null;
   complete: boolean;
   state: {
-    language: LanguagePreference;
+    language: VoiceLanguage;
     householdSize?: number;
     experience?: HouseholdConsumeProfile['experienceLevel'];
     budget?: number;

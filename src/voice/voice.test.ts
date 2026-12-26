@@ -124,4 +124,8 @@ test('a live message becomes a profile the planner accepts', () => {
   assert.equal(profile.experienceLevel, 'beginner');
   assert.deepEqual(profile.wantsToGrow, ['strawberry']);
   assert.ok(!changedFields.includes('householdSize') && changedFields.includes('items'));
+  // The care plan has no Tamil or Bengali yet, and must not be asked for it.
+  for (const [spoken, app] of [['ta', 'en'], ['bn', 'hinglish'], ['hi', 'hi']] as const) {
+    assert.equal(readLiveMessage({ ...message, state: { ...message.state, language: spoken } }).profile.preferredLanguage, app);
+  }
 });
