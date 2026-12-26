@@ -3,7 +3,7 @@ import { afterEach, test } from 'node:test';
 import { extractDocument, SarvamError, chatJson, transcribe } from '@/lib/sarvam';
 import { generateFarmletPlans } from '@/planner';
 import { MOCK_HOUSEHOLD_PROFILE } from '@/types/fixtures';
-import { assembleBalcony, analyzeBalcony, NotABalconyError, type RawBalcony } from './balcony';
+import { assembleBalcony, analyzeBalcony, NotABalconyError, type RawBalcony, type RawItem } from './balcony';
 import { billToItems } from './bill';
 import { settleDiagnosis } from './leaf';
 import { classifySun, directSunHours } from './sunlight';
@@ -28,14 +28,20 @@ function stub(...replies: [number, unknown][]) {
 const reply = (value: unknown) => ({ choices: [{ message: { content: JSON.stringify(value) } }] });
 const photo = { base64: 'aGk=', mimeType: 'image/jpeg' as const };
 
+/** Corners as [y, x]. The far edge is half as wide as the near one, so the picture's lower third is half the depth. */
+const floor = { nearLeft: [1000, 0], nearRight: [1000, 1000], farRight: [500, 750], farLeft: [500, 250] };
+const item = (extra: Partial<RawItem>): RawItem =>
+  ({ photo: 1, box_2d: [0, 0, 0, 0], standsFree: false, reachFt: 1, lengthFt: 2, bottomFt: 0, topFt: 7, ...extra });
+
 const raw: RawBalcony = {
-  isBalcony: true, view: 'facing_railing', lengthFt: 9, widthFt: 4, heightFt: 9, hasOverhang: true, hasRailing: true, hasPowerOutlet: true, hasFreeWall: true,
+  isBalcony: true, lengthFt: 9, widthFt: 4, heightFt: 9, hasOverhang: true, hasRailing: true, hasPowerOutlet: true, hasFreeWall: true,
   shadeLevel: 'open', notes: ['Tiled floor'],
-  obstructions: [
-    { type: 'ac_unit', label: 'AC unit', alongFrom: 0, alongTo: 0.25, acrossFrom: 0, acrossTo: 0.3, bottomFt: 0, topFt: 2 },
-    { type: 'pigeon_net', label: 'Net', alongFrom: 0, alongTo: 3, acrossFrom: 0.95, acrossTo: 1, bottomFt: 0, topFt: 9 },
-    { type: 'pillar', label: 'Nonsense', alongFrom: 5, alongTo: 5, acrossFrom: Number.NaN, acrossTo: 0, bottomFt: 0, topFt: 0 },
-  ],
+  photos: [{ view: 'facing_railing', floor }],
+  found: {
+    acOutdoorUnit: { present: true, items: [item({ box_2d: [600, 0, 1000, 250], standsFree: true, topFt: 2 })] },
+    pigeonNet: { present: true, items: [item({ box_2d: [0, 350, 550, 650], reachFt: 0.2, topFt: 9 })] },
+    pillar: { present: true, items: [item({ box_2d: [Number.NaN, 5, 0, 0] })] },
+  },
 };
 
 test('sun follows orientation, depth and shade', () => {
@@ -54,30 +60,46 @@ test('a scan becomes a clean profile the planner can use', async () => {
   assert.deepEqual(profile.dimensionsFt, { length: 8, width: 4, height: 9 });
   assert.equal(profile.obstructions.length, 2, 'the unusable one is dropped');
   assert.ok(profile.obstructions.every(({ bounds: b }) => b.x + b.width <= 1 && b.z + b.depth <= 1));
-  assert.equal(profile.usableAreaSqFt, 29.6, 'the net takes no floor space');
+  assert.equal(profile.usableAreaSqFt, 30, 'the net takes no floor space');
   assert.equal(profile.dimensionConfidence, 'estimated');
   assert.equal(profile.sunSource, 'fallback');
   assert.ok(generateFarmletPlans(profile, MOCK_HOUSEHOLD_PROFILE).length > 0);
 });
 
-test('ledges and protrusions: placed from any camera position, and a beam overhead leaves the floor free', async () => {
-  const item = { alongFrom: 0.8, alongTo: 1, acrossFrom: 0, acrossTo: 0.5, bottomFt: 0, topFt: 9 };
-  const kerb = { type: 'ledge' as const, label: 'Kerb', alongFrom: 0, alongTo: 1, acrossFrom: 0.9, acrossTo: 1, bottomFt: 0, topFt: 0.5 };
-  const beam = { ...item, type: 'protrusion' as const, label: 'Beam', alongFrom: 0, acrossTo: 1, bottomFt: 8 };
-  const scan = (view: RawBalcony['view'], ...obstructions: RawBalcony['obstructions']) =>
-    assembleBalcony({ ...raw, view, obstructions }, { compassDirection: 'E', measuredFt: { length: 12, width: 5 } });
-  const boxedPipe = { ...item, type: 'protrusion' as const, label: 'Boxed pipe' };
-  assert.equal((await scan('railing_on_left', boxedPipe)).obstructions[0].bounds.x, 0.8);
-  assert.equal((await scan('railing_on_right', boxedPipe)).obstructions[0].bounds.x, 0, 'the far end is on the left once you face the railing');
+test('ledges, beams and doors land in the right place, and a beam overhead leaves the floor free', async () => {
+  const along = (view: 'railing_on_left' | 'railing_on_right'): RawBalcony => {
+    const railing = view === 'railing_on_right' ? [500, 750, 1000, 1000] : [500, 0, 1000, 250];
+    return {
+      ...raw, photos: [{ view, floor }],
+      beam: { photo: 1, box_2d: view === 'railing_on_right' ? [0, 700, 100, 800] : [0, 200, 100, 300] },
+      found: {
+        kerbOrLedge: { present: true, items: [item({ box_2d: railing, reachFt: 0.5, lengthFt: 12, topFt: 0.5 })] },
+        hingedDoor: { present: true, items: [item({ box_2d: [100, 550, 500, 700], lengthFt: 3 })] },
+        furnitureOrStoredItems: { present: true, items: [item({ box_2d: [600, 333, 667, 450], standsFree: true, topFt: 1.5 })] },
+      },
+    };
+  };
+  const scan = (view: 'railing_on_left' | 'railing_on_right') => assembleBalcony(along(view), { compassDirection: 'E', measuredFt: { length: 12, width: 5 } });
+  const right = await scan('railing_on_right');
+  const left = await scan('railing_on_left');
+  const at = (profile: typeof right, label: string) => profile.obstructions.find((o) => o.label === label)!;
 
-  const profile = await scan('railing_on_right', kerb, beam, boxedPipe);
-  assert.deepEqual(profile.obstructions.map(({ type }) => type), ['ledge', 'protrusion', 'protrusion']);
-  assert.equal(profile.usableAreaSqFt, 48, '60 sq ft less the kerb and the pipe, not the beam');
-  const plans = generateFarmletPlans(profile, MOCK_HOUSEHOLD_PROFILE);
-  assert.equal(plans.length, 3);
+  assert.deepEqual(at(right, 'Ledge').bounds, { x: 0, z: 0.9, width: 1, depth: 0.1 });
+  assert.deepEqual(at(left, 'Ledge').bounds, at(right, 'Ledge').bounds, 'the railing is always at z = 1');
+  assert.equal(at(right, 'Hinged door').bounds.x, 0, 'the far end is on the left once you face a railing on your right');
+  assert.equal(at(left, 'Hinged door').bounds.x, 0.79);
+  // Two thirds of the way up the picture is half way along the floor.
+  const stool = at(left, 'Furniture or stored items').bounds;
+  assert.ok(Math.abs(stool.x - 0.5) < 0.01, String(stool.x));
+
+  assert.deepEqual([at(right, 'Beam overhead').type, at(right, 'Beam overhead').heightFt], ['protrusion', { from: 7.5, to: 9 }]);
+  const noBeam = await assembleBalcony({ ...along('railing_on_right'), beam: undefined }, { compassDirection: 'E', measuredFt: { length: 12, width: 5 } });
+  assert.equal(right.usableAreaSqFt, noBeam.usableAreaSqFt);
+  const plans = generateFarmletPlans(right, MOCK_HOUSEHOLD_PROFILE);
+  assert.deepEqual(plans, generateFarmletPlans(noBeam, MOCK_HOUSEHOLD_PROFILE));
+  assert.ok(plans.length > 0);
   for (const { structures } of plans) for (const { positionFt: p, sizeFt: s } of structures) {
     assert.ok(p.z + s.depth / 2 <= 4.5 + 1e-6, 'off the kerb');
-    assert.ok(p.x - s.width / 2 >= 2.4 - 1e-6 || p.z - s.depth / 2 >= 2.5 - 1e-6, 'clear of the pipe');
   }
 });
 
