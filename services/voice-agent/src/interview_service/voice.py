@@ -124,7 +124,7 @@ SARVAM_STT_MODE = "codemix"
 # and an `_enhi_` persona for text that mixes Hindi and English; pace 1.0 is its
 # advice for conversation. pipecat does not pass a temperature to this model.
 SARVAM_TTS_MODEL = "bulbul:v4-flash"
-SARVAM_TTS_VOICE = "simran_enhi_customer"
+SARVAM_TTS_VOICE = "ishita_enhi_customer"  # Raj chose this from five samples.
 SARVAM_TTS_PACE = 1.0
 # A person listing vegetables stops for a second between them. On 2026-12-25
 # "प्याज़, टमाटर" was taken as the whole answer 0.4s before "कैप्सिकम", and four
