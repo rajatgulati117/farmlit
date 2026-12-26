@@ -100,6 +100,17 @@ async def test_an_answer_in_the_questions_own_words_is_heard(call):
 
 
 @pytest.mark.asyncio
+async def test_an_echo_cannot_come_before_the_words_it_echoes(call):
+    await call.begin()
+    call._recent_own_speech.append("क्या आपने पहले plants उगाए हैं, या ये first time होगा?")
+    await send(call, BotStartedSpeakingFrame())
+    call._speaking_began_at -= 2.1
+    await send(call, VADUserStartedSpeakingFrame())
+    assert not call._is_own_voice("ये first time होगा।")
+    assert call._is_own_voice("क्या आपने पहले plants")
+
+
+@pytest.mark.asyncio
 async def test_silence_brings_the_question_back_but_not_for_ever(call):
     await call.begin()
     call.said.clear()

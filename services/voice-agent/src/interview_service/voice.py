@@ -140,6 +140,8 @@ OPEN_ENDED_QUESTIONS = frozenset({"produce", "quantities", "preferences"})
 HEARD_ENOUGH_SECONDS = 2.0
 # Speech that starts this long after the bot falls silent cannot be its echo.
 ECHO_ONSET_SECONDS = 0.35
+# Bulbul reads about 13 characters a second; this errs on the fast side.
+FASTEST_SPEECH_CHARACTERS_PER_SECOND = 17
 # Silence after a question before it is gently put again, and how many times.
 NUDGE_AFTER_SECONDS = 9.0
 MAX_NUDGES = 2
@@ -794,6 +796,8 @@ class VoiceInterviewProcessor(FrameProcessor):
         # Whether the speech now being recognised began while the bot could
         # still be heard. None until voice activity has been reported.
         self._onset_near_bot: bool | None = None
+        # How far into the bot's current line the participant cut in.
+        self._cut_in_after: float | None = None
         self._nudge_task: asyncio.Task | None = None
         self._nudges = 0
 
@@ -990,6 +994,11 @@ class VoiceInterviewProcessor(FrameProcessor):
         if isinstance(frame, VADUserStartedSpeakingFrame):
             self._onset_near_bot = self._bot_speaking or (
                 time.monotonic() - self._bot_quiet_at < ECHO_ONSET_SECONDS
+            )
+            self._cut_in_after = (
+                self._witness_now() - self._speaking_began_at
+                if self._bot_speaking and self._speaking_began_at is not None
+                else None
             )
             self._cancel_task("_nudge_task")
             await self.push_frame(frame, direction)
@@ -1327,9 +1336,14 @@ class VoiceInterviewProcessor(FrameProcessor):
             quiet_for = time.monotonic() - self._bot_quiet_at
             if quiet_for > ECHO_CONTENT_WINDOW_SECONDS:
                 return False
-        return any(
-            sounds_like_own_speech(heard, said) for said in self._recent_own_speech
-        )
+        said_so_far = list(self._recent_own_speech)
+        if said_so_far and (self._cut_in_after or 0) > SELF_INTERRUPTION_WINDOW_SECONDS:
+            # Cutting in stops the bot, so only the words it had reached can
+            # echo. On 2026-12-26 "ये first time होगा", said two seconds into
+            # the question that ends with those words, was thrown away.
+            reached = (self._cut_in_after + 0.3) * FASTEST_SPEECH_CHARACTERS_PER_SECOND
+            said_so_far = [said_so_far[-1][: int(reached)]]
+        return any(sounds_like_own_speech(heard, said) for said in said_so_far)
 
     # BLOCK 3C: Apply read-back confirmation before the brain sees uncertain
     # speech.  A rejected read-back consumes no interview attempt or turn.
