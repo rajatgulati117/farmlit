@@ -4,6 +4,7 @@
  */
 import type { FrequencyType } from '@/types/contracts';
 import { CROP_EXTRAS, CROP_IDS, CROPS, type CropId } from '@/data/crops';
+import { REGIONAL_NAMES } from '@/data/crop-names';
 
 export interface Produce {
   /** Stable identity for merging. Tamatar and cherry tomato differ here. */
@@ -36,13 +37,17 @@ const OTHER_PRODUCE: [key: string, name: string, aliases: string[]][] = [
   ['tulsi', 'Tulsi', ['tulsi', 'holy basil', 'तुलसी']],
 ];
 
-/** Lowercase, unify Hindi letter forms and digits, and drop punctuation. */
+/** Lowercase, unify Indian letter forms and digits, and drop punctuation. */
 export function fold(value: string): string {
   return value
     .normalize('NFKD')
     .toLowerCase()
-    .replace(/[\u0300-\u036f\u093c]/g, '')
-    .replace(/[०-९]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
+    .replace(/[\u0300-\u036f\u093c\u09bc\u0a3c\u0abc\u0b3c\u200b-\u200d]/g, '')
+    // The Indian scripts sit 0x80 apart, each with its digits in the same place.
+    .replace(/(?![\u0964\u0965])[\u0966-\u0d6f]/g, (letter) => {
+      const digit = (letter.charCodeAt(0) - 0x0966) % 0x80;
+      return digit < 10 ? String(digit) : letter;
+    })
     .replace(/(\d)[,](?=\d)/g, '$1')
     .replace(/(?<!\d)\.|\.(?!\d)|[!-\-/:-@[-`{-~।’‘“”₹]/g, ' ')
     .replace(/\s+/g, ' ')
@@ -62,9 +67,18 @@ for (const [key, name, aliases] of OTHER_PRODUCE) {
 for (const alias of ['tamatar', 'tomato', 'tomatoes', 'टमाटर']) {
   ALIASES.set(fold(alias), { key: 'tomato', cropId: 'cherry_tomato', name: 'Tomato (Tamatar)', priceInrPerKg: 40 });
 }
+for (const [key, names] of Object.entries(REGIONAL_NAMES)) {
+  const produce = [...ALIASES.values()].find((item) => item.key === key);
+  if (!produce) throw new Error(`crop-names.ts names an unknown food: ${key}`);
+  for (const alias of Object.values(names).flatMap((list) => list.split('|'))) {
+    const taken = ALIASES.get(fold(alias));
+    if (taken && taken.key !== key) throw new Error(`"${alias}" is both ${taken.key} and ${key}`);
+    ALIASES.set(fold(alias), produce);
+  }
+}
 /** Everything the Python voice agent needs, so both sides share one food list. */
 export function produceTable() {
-  const rows = new Map<string, Produce & { hindiName?: string; bunchGrams?: number; pieceGrams?: number; aliases: string[] }>();
+  const rows = new Map<string, Produce & { hindiName?: string; bunchGrams?: number; pieceGrams?: number; names: Record<string, string>; aliases: string[] }>();
   for (const [alias, produce] of ALIASES) {
     const extras = produce.cropId === produce.key ? CROP_EXTRAS[produce.cropId] : undefined;
     const row = rows.get(produce.key) ?? {
@@ -72,6 +86,7 @@ export function produceTable() {
       ...(produce.cropId === produce.key && { hindiName: CROPS[produce.cropId].hindiName }),
       ...(extras?.bunchGrams && { bunchGrams: extras.bunchGrams }),
       ...(extras?.pieceGrams && { pieceGrams: extras.pieceGrams }),
+      names: Object.fromEntries(Object.entries(REGIONAL_NAMES[produce.key] ?? {}).map(([lang, list]) => [lang, list.split('|')[0]])),
       aliases: [],
     };
     row.aliases.push(alias);
