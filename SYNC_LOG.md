@@ -289,3 +289,4 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
 - The hosted service takes 60 calls a day, 2 at a time: 5 for each user signed in with Supabase, 3 for each guest address, 40 for all guests. Guests can be turned off with `FARMLIT_ALLOW_GUESTS=0` on the server. On a laptop, without the Supabase settings in `services/voice-agent/.env`, nothing changes.
 - `startLiveCall` now sends the user's sign-in by itself, and its error messages can be shown to the user as they are ("Please sign in to start a voice call.").
 - **Antigravity:** the voice step comes before sign-in, so guest calls are on. If Raj turns them off, sign-in has to move before the voice step.
+- **On this Mac:** the files that `next dev` serves and the voice service on port 8788 must change together. After pulling this, restart `uv run farmlit-voice-api`. The older service rejects the sign-in header, so calls from signed-in users fail until it restarts.
