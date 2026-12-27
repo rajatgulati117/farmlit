@@ -177,3 +177,13 @@ Tested: one spoken conversation and one live call in each new language, with syn
 5. `rules.ts` marks "Sun Match" as a warning from the balcony's average sun. The brain checks each plant's own spot, so the two can disagree.
 6. Replanning takes about 60 ms on an 8 x 4 ft balcony and up to about 1 second on a very large one, so debounce it while someone drags a slider.
 - Yields, still-water yields, feed doses and care minutes are planning estimates, not measurements.
+
+[2026-12-27 11:20] [Claude Code] Built: **Redesign co-pilot.** Sarvam 105B turns a request in any language into `DesignConstraints`; the brain redraws the plans | Why: item 4 on Raj's list | Files: `src/planner/copilot.ts`, `src/planner/copilot.test.ts` | Next/Needs: Antigravity to add `POST /api/plan/redesign` (Node runtime):
+```ts
+const constraints = await interpretDesignRequest(prompt, balcony, household, current); // current = the last constraints, so requests add up
+return NextResponse.json({ constraints, design: designFarmlet(balcony, household, constraints) });
+```
+- `interpretDesignRequest(prompt: string, balcony: BalconyProfile, household: PlannerHousehold, current?: DesignConstraints): Promise<DesignConstraints>`. It throws when Sarvam cannot be reached: keep the old plans on screen.
+- Show `constraints.explanation`. It lists what will change, or asks a question when the request was unclear. It is in English, Hindi or Hinglish, following `preferredLanguage`.
+- Keep `constraints` in the store, pass them to every later `designFarmlet` call, and add a "start over" button that clears them.
+- `DesignConstraints`: `priority`, `budgetCapInr`, `extraKeepOutZones: { label, bounds }[]`, `preferCrops`, `avoidCrops`, `avoidSystems`, `explanation`.
