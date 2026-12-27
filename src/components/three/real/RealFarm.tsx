@@ -8,21 +8,15 @@ import type { InspectedItem } from '@/store/useFarmletStore';
 import type { BalconyProfile, CropSpec, FarmletPlan } from '@/types/contracts';
 import { isTouch } from './device';
 import { MODEL_URLS, type ModelName, type Models } from './equipment-parts';
+import { OUTDOORS_HDR, sunlight } from './light';
 import { buildFarm, type PlannedUnit } from './farm';
 import { describeCrop, describeObstruction, describeStructure } from '../inspect';
 
-export const OUTDOORS_HDR = '/env/outdoors.hdr';
 
 const NAMES = Object.keys(MODEL_URLS) as ModelName[];
 export function useModels(): Models {
   const files = useGLTF(Object.values(MODEL_URLS));
   return useMemo(() => Object.fromEntries(NAMES.map((name, i) => [name, files[i].scene])) as unknown as Models, [files]);
-}
-
-/** Low sun is warmer and weaker */
-export function sunlight(hour: number): { colour: THREE.Color; strength: number } {
-  const high = Math.sin(THREE.MathUtils.clamp((hour - 6) / 13, 0.05, 0.95) * Math.PI);
-  return { colour: new THREE.Color('#ffc58a').lerp(new THREE.Color('#ffeccd'), high), strength: THREE.MathUtils.lerp(2.6, 5.4, high) };
 }
 
 /** Invisible, but it still catches taps. A drag that turns the view is not a tap. */

@@ -31,6 +31,14 @@ import { SculptedPlantMesh } from './SculptedMeshes';
 import { GlbSlot, type ModelSlot } from './ModelLoader';
 import { describeStructure } from './inspect';
 import { isTouch } from './real/device';
+import {
+  cameraDistance,
+  computeAssemblyBounds,
+  frameBalcony,
+  getSunPosition,
+  type AssemblyBounds,
+} from './real/framing';
+import { rememberView } from './real/last-view';
 import { RealFarm } from './real/RealFarm';
 
 interface BalconySceneProps {
@@ -52,83 +60,13 @@ const TUBE_COLORS: Record<'supply' | 'return' | 'air', string> = {
   air: '#f59e0b',
 };
 
-function getSunPosition(hour: number): [number, number, number] {
-  const t = Math.max(0, Math.min(1, (hour - 7) / 11));
-  const angle = t * Math.PI;
-  const x = Math.cos(angle) * 8;
-  const y = 5 + Math.sin(angle) * 6;
-  const z = 6 + Math.sin(angle) * 2;
-  return [x, y, z];
-}
-
-/** Computes the exact bounding center & size of the active hydroponic assembly so it always sits dead-center on the studio stage */
-function computeAssemblyBounds(plan: FarmletPlan) {
-  if (plan.structures.length === 0) {
-    return {
-      centerX: 0,
-      centerZ: 0,
-      width: 2,
-      depth: 2,
-      height: 3,
-      radius: 2,
-    };
-  }
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minZ = Infinity;
-  let maxZ = -Infinity;
-  let maxY = 1.5;
-
-  for (const s of plan.structures) {
-    minX = Math.min(minX, s.positionFt.x - s.sizeFt.width / 2);
-    maxX = Math.max(maxX, s.positionFt.x + s.sizeFt.width / 2);
-    minZ = Math.min(minZ, s.positionFt.z - s.sizeFt.depth / 2);
-    maxZ = Math.max(maxZ, s.positionFt.z + s.sizeFt.depth / 2);
-    maxY = Math.max(maxY, s.positionFt.y + s.sizeFt.height);
-  }
-
-  const width = Math.max(1.2, maxX - minX);
-  const depth = Math.max(1.2, maxZ - minZ);
-  const height = Math.max(1.4, maxY);
-  const radius = Math.max(width, depth, height) * 0.65;
-
-  return {
-    centerX: (minX + maxX) / 2,
-    centerZ: (minZ + maxZ) / 2,
-    width,
-    depth,
-    height,
-    radius,
-  };
-}
-
-/** The real view shows grown plants and the balcony around them, so it needs a wider frame */
-function frameBalcony(
-  bounds: ReturnType<typeof computeAssemblyBounds>,
-  balcony: BalconyProfile,
-  plan: FarmletPlan,
-  crops: Record<string, CropSpec>
-) {
-  const height = plan.placements.reduce(
-    (top, { cropId, positionFt }) =>
-      Math.max(top, positionFt.y + (crops[cropId]?.visual.canopyHeightCm ?? 25) / 30.48),
-    bounds.height
-  );
-  const { length, width } = balcony.dimensionsFt;
-  return {
-    ...bounds,
-    height,
-    radius: Math.max(bounds.radius, height * 0.65, Math.min(6, Math.max(length, width) * 0.36)),
-  };
-}
-
 function StudioCameraRig({
   bounds,
   cameraPreset,
   cameraRequestNonce,
   planId,
 }: {
-  bounds: ReturnType<typeof computeAssemblyBounds>;
+  bounds: AssemblyBounds;
   cameraPreset: CameraPreset;
   cameraRequestNonce: number;
   planId: string;
@@ -138,8 +76,7 @@ function StudioCameraRig({
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const animatingRef = useRef(false);
   const lookY = bounds.height * 0.45;
-  // A narrow phone screen needs more distance to fit the same width
-  const dist = Math.max(5.2, bounds.radius * 3.1) * Math.min(1.8, Math.max(1, 1.05 / aspect));
+  const dist = cameraDistance(bounds.radius, aspect);
 
   const targetPos = useRef(new THREE.Vector3(dist * 0.72, lookY + dist * 0.36, dist * 0.78));
   const targetLook = useRef(new THREE.Vector3(0, lookY, 0));
@@ -194,6 +131,16 @@ function StudioCameraRig({
       onStart={() => {
         animatingRef.current = false;
       }}
+      onChange={() => {
+        const target = controlsRef.current?.target;
+        if (!target) return;
+        const { centerX, centerZ } = bounds;
+        rememberView({
+          planId,
+          position: [camera.position.x + centerX, camera.position.y, camera.position.z + centerZ],
+          target: [target.x + centerX, target.y, target.z + centerZ],
+        });
+      }}
     />
   );
 }
@@ -203,7 +150,7 @@ function StudioPedestal({
   bounds,
   xrayMode,
 }: {
-  bounds: ReturnType<typeof computeAssemblyBounds>;
+  bounds: AssemblyBounds;
   xrayMode: boolean;
 }) {
   const discRadius = Math.max(2.1, Math.hypot(bounds.width, bounds.depth) * 0.62);
