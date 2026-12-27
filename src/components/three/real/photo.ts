@@ -71,6 +71,15 @@ export interface PhotoRequest {
   signal: AbortSignal;
 }
 
+/** Waits for the graphics chip to finish. Work queued faster than it can keep up makes the browser stop the photo. */
+async function chipIdle(gl: WebGL2RenderingContext): Promise<void> {
+  const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (!fence) return;
+  gl.flush();
+  while (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) await new Promise((resolve) => setTimeout(resolve, 4));
+  gl.deleteSync(fence);
+}
+
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
 
 /** Resolves with the finished canvas. Cleans up after itself when the signal aborts. */
@@ -134,7 +143,8 @@ export async function takePhoto({ frame, balcony, plan, crops, sunHourOfDay, onP
   signal.throwIfAborted();
 
   const tracer = new WebGLPathTracer(renderer);
-  discard.unshift(() => tracer.dispose());
+  // In this version of the tracer, dispose() always throws. Without the catch, nothing after it would be cleaned up.
+  discard.unshift(() => { try { tracer.dispose(); } catch { /* the renderer is thrown away next */ } });
   Object.assign(tracer, {
     bounces: 6, transmissiveBounces: 4, filterGlossyFactor: 0.5, renderDelay: 0, fadeDuration: 0,
     minSamples: 1, dynamicLowRes: false, rasterizeScene: false, renderToCanvas: false, renderScale: 1,
@@ -168,6 +178,8 @@ export async function takePhoto({ frame, balcony, plan, crops, sunHourOfDay, onP
     signal.throwIfAborted();
     if (renderer.getContext().isContextLost()) throw new Error('The graphics chip stopped the photo');
     tracer.renderSample();
+    await chipIdle(renderer.getContext() as WebGL2RenderingContext);
+    signal.throwIfAborted();
     const { samples } = tracer, seconds = (performance.now() - started) / 1000;
     // A slow device stops early with a slightly softer picture
     const done = samples >= wanted || (seconds > longest && samples >= enough);

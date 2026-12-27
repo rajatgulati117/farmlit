@@ -272,3 +272,9 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
 - **Assumption:** a balcony with a roof, no wider than 8 ft, is drawn with a wall at each end, because the scan does not record side walls. A railing in the scan on that side wins. The railing is still bars, not the glass in the example picture.
 - `public/env/street.*` is Poly Haven "Zawiszy Czarnego" (CC0), made smaller, warmer and turned so that the trees are outside the railing.
 - Time to open, cloud machine without a graphics chip: 7.5 s, against 5.5 s before this change. Our own code takes about 0.3 s of that; the rest is drawing a view that now fills the whole screen, which a real graphics chip does far faster. Not yet timed on a Mac or phone.
+
+[2026-12-27 20:50] [Claude Code] Fixed: **Full-size photos failed or froze the page on Raj's Mac** | Why: `real/photo.ts` queued work faster than the graphics chip could finish it, and `tracer.dispose()` throws in three-gpu-pathtracer 0.0.23, which stopped the rest of the clean-up | Files: `src/components/three/real/photo.ts` | Next/Needs: a check on a real phone
+
+- Tested on the Mac: 0 of 4 photos finished before the fix, 3 of 3 after it, in 108 to 150 s. Leaving six photos half-way does not slow the 3D view.
+- 3D view on the Mac: opens in about 1.5 s (was 5 s) and turns at 22 to 25 frames a second.
+- **Antigravity, a bug for you (not fixed):** without Supabase keys, a saved plan is lost on reload. `SupabaseSessionSync.tsx` calls `setAuthReady(true)` before `page.tsx` calls `persist.rehydrate()`, so the starting state overwrites the saved one.
