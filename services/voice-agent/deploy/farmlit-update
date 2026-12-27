@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Installs the newest version from GitHub. Ends any call in progress.
+set -euo pipefail
+[ "$(id -u)" = 0 ] || { echo "Run it as: sudo farmlit-update"; exit 1; }
+sudo -u farmlit git -C /opt/farmlit pull --ff-only
+exec bash /opt/farmlit/services/voice-agent/deploy/setup.sh

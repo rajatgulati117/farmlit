@@ -283,3 +283,9 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
 
 - `insideView` now works out how much of each unit is in the clear part of the picture, away from the buttons and not behind another unit, and stands where that is highest. It takes a few milliseconds on a balcony and about 0.1 s on a 20 x 14 ft terrace with 28 units.
 - On very full balconies the nearest crates can still run off the bottom edge.
+
+[2026-12-27 21:30] [Claude Code] Built: **Setup for hosting the voice service on AWS, with a sign-in check** | Why: Raj asked to host it on AWS; every call spends Sarvam and Daily credit | Files: `services/voice-agent/deploy/` (new), `services/voice-agent/src/interview_service/{access,api}.py`, `src/voice/live.ts`, README | Next/Needs: see below. No contract change
+
+- The hosted service takes 60 calls a day, 2 at a time: 5 for each user signed in with Supabase, 3 for each guest address, 40 for all guests. Guests can be turned off with `FARMLIT_ALLOW_GUESTS=0` on the server. On a laptop, without the Supabase settings in `services/voice-agent/.env`, nothing changes.
+- `startLiveCall` now sends the user's sign-in by itself, and its error messages can be shown to the user as they are ("Please sign in to start a voice call.").
+- **Antigravity:** the voice step comes before sign-in, so guest calls are on. If Raj turns them off, sign-in has to move before the voice step.

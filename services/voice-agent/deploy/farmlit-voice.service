@@ -1,0 +1,23 @@
+[Unit]
+Description=Farmlit voice service
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/farmlit/keys.env
+StartLimitIntervalSec=0
+
+[Service]
+User=farmlit
+WorkingDirectory=/opt/farmlit/services/voice-agent
+EnvironmentFile=/etc/farmlit/site.env
+EnvironmentFile=/etc/farmlit/keys.env
+Environment=FARMLIT_REQUIRE_SIGN_IN=1 HOST=127.0.0.1 PORT=8788 PYTHONUNBUFFERED=1
+ExecStart=/opt/farmlit/services/voice-agent/.venv/bin/farmlit-voice-api
+Restart=always
+RestartSec=3
+TimeoutStopSec=15
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

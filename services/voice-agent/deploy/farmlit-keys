@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Asks for the service's settings and starts it. Nothing typed here is shown.
+set -euo pipefail
+[ "$(id -u)" = 0 ] || { echo "Run it as: sudo farmlit-keys"; exit 1; }
+
+names='SARVAM_API_KEY DAILY_API_KEY NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY'
+declare -A values
+echo "Paste the four settings, then press Enter on an empty line. They will not be shown."
+while IFS= read -rs line; do
+  line=${line%$'\r'}
+  [ -n "$line" ] || break
+  name=${line%%=*}
+  value=${line#*=}
+  value=${value%\"}; value=${value#\"}
+  case " $names " in *" $name "*) [ -z "$value" ] || values[$name]=$value ;; esac
+done
+
+for name in $names; do
+  [ -n "${values[$name]:-}" ] || { echo "$name is missing. Nothing was changed."; exit 1; }
+done
+
+umask 077
+for name in $names; do printf '%s=%s\n' "$name" "${values[$name]}"; done > /etc/farmlit/keys.env.new
+mv /etc/farmlit/keys.env.new /etc/farmlit/keys.env
+echo "Saved."
+
+address=$(farmlit-address)
+systemctl restart farmlit-voice
+for _ in $(seq 30); do
+  if curl -fsS -m 3 "$address/health" >/dev/null 2>&1; then
+    echo "The voice service is running at $address"
+    exit 0
+  fi
+  sleep 2
+done
+echo "Not answering yet at $address. To see why: sudo journalctl -u farmlit-voice -u caddy -n 50"
+exit 1

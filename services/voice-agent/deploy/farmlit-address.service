@@ -1,0 +1,11 @@
+[Unit]
+Description=Point HTTPS at this server's public address
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/farmlit-address
+
+[Install]
+WantedBy=multi-user.target

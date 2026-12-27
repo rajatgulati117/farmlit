@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Points Caddy at this server's public address. sslip.io turns an IP address
+# into a name, which is what lets Caddy get a free HTTPS certificate.
+set -euo pipefail
+
+token=$(curl -fsS -m 5 --retry 5 -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')
+ip=$(curl -fsS -m 5 --retry 5 http://169.254.169.254/latest/meta-data/public-ipv4 -H "X-aws-ec2-metadata-token: $token")
+host="${FARMLIT_HOST:-${ip//./-}.sslip.io}"
+
+cat > /etc/caddy/Caddyfile <<EOF
+$host {
+	@voice path /health /interviews/start
+	handle @voice {
+		request_body {
+			max_size 64KB
+		}
+		reverse_proxy 127.0.0.1:8788
+	}
+	handle {
+		respond 404
+	}
+}
+EOF
+systemctl reload-or-restart --no-block caddy
+echo "https://$host"

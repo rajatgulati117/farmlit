@@ -1,9 +1,10 @@
 /**
  * Browser side of the live voice call. Safe to import from a client component:
- * it holds no keys and only talks to the local voice agent.
+ * it holds no keys and only talks to the voice agent.
  */
 import type { HouseholdConsumeProfile, InterviewUpdate, LanguagePreference } from '@/types/contracts';
 import type { FarmPreferences } from '@/planner/types';
+import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { buildProfile } from './profile';
 import type { ConsumptionItem, LiveInterviewMessage, VoiceLanguage } from './types';
 
@@ -15,9 +16,12 @@ export type LiveUpdate = Omit<InterviewUpdate, 'profile'> & { profile: LiveProfi
 
 /** Opens a private room with the bot in it. Join it with `@daily-co/daily-js`. */
 export async function startLiveCall(language: VoiceLanguage, seedItems: ConsumptionItem[] = []): Promise<LiveCall> {
+  // The hosted agent only takes calls from signed-in users. The local one ignores this.
+  const session = await getSupabaseBrowserClient()?.auth.getSession();
+  const accessToken = session?.data.session?.access_token;
   const response = await fetch(`${VOICE_AGENT_URL}/interviews/start`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(accessToken && { Authorization: `Bearer ${accessToken}` }) },
     body: JSON.stringify({
       language,
       seedItems: seedItems.slice(0, 25).map(({ cropId, cropName, frequency, weeklyGrams, weeklySpendInr, source }) => ({
@@ -25,6 +29,11 @@ export async function startLiveCall(language: VoiceLanguage, seedItems: Consumpt
       })),
     }),
   });
+  if (response.status === 401) throw new Error('Please sign in to start a voice call.');
+  if (response.status === 429) {
+    const { detail } = (await response.json().catch(() => ({}))) as { detail?: string };
+    throw new Error(detail ?? 'Too many voice calls. Please try again later.');
+  }
   if (!response.ok) throw new Error(`The voice agent could not start the call (${response.status})`);
   return (await response.json()) as LiveCall;
 }

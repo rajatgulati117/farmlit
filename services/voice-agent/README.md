@@ -35,4 +35,15 @@ Tests: `uv run pytest -q`. After changing `src/data/crops.ts` or `src/voice/lexi
 - `voice.py`: turn-taking, interruptions, echo. `api.py`: starts calls.
 - `src/voice/live.ts` (in the app): the browser side.
 
-The API has no login, so keep it on localhost. Before hosting it publicly, add some form of access control: every call spends Sarvam and Daily credit.
+## Hosting
+
+`deploy/setup.sh` sets up an Ubuntu 24.04 server on EC2: the service under systemd (restarts by itself), and Caddy for HTTPS on `<ip-with-dashes>.sslip.io`. The server needs ports 80 and 443 open. Then, on the server:
+
+- `sudo farmlit-keys` asks for `SARVAM_API_KEY`, `DAILY_API_KEY`, `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, and starts the service.
+- `sudo farmlit-update` installs the newest version from GitHub. It ends calls in progress.
+- `/etc/farmlit/site.env` lists the sites that may start calls, and whether guests may. After a change: `sudo systemctl restart farmlit-voice`.
+- `sudo journalctl -u farmlit-voice -f` shows the log.
+
+In the app, set `NEXT_PUBLIC_VOICE_AGENT_URL` to the server's HTTPS address.
+
+The hosted service takes at most 60 calls a day: 5 for each signed-in user, and 3 for each guest address with 40 for all guests (`access.py`). It runs 2 at a time (`api.py`). Run without the Supabase settings, as on a laptop, it has no login, so keep it on localhost.
