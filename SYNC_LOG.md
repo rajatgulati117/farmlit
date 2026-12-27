@@ -220,3 +220,18 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
 - The tab is now called "Example". It picks a picture by `plan.primarySystem`, says "AI example, not your balcony", says what the picture shows, and lists what the family's plan really has, with a button to the 3D view.
 - The before/after slider is gone: the saved pictures are of four different balconies, so it never showed a real before and after. `uploadedBalconyPhoto` stays in the store but nothing shows it now.
 - The note under the picture has two parts. Sarvam 105B writes one sentence on how the plan's real equipment suits the balcony, and must not describe a picture or add reasons. Code writes the money sentence, also in the fallback text, because the model once called the setup cost a saving. The final prompt was run live 50 times through the route (three demo plans, a loss and a break-even): every reply was accurate.
+
+## [2026-12-27 15:40 IST] Antigravity — Supabase Auth/Persistence + 3-Tab Cold Start + Carrot Coach + Dr. Spinach + Ask AI to Redesign
+- **Supabase Backend (`uchbeklwlycyeilvbscy`, `ap-south-1`):**
+  - Created `public.user_farmlets` and `public.leaf_diagnoses` with strict row-level security (`TO authenticated`, `(select auth.uid()) = user_id`, `WITH CHECK` on writes) and indexed `(user_id, created_at DESC)`.
+  - Added `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` to `.env.local` and Vercel project `farmlit` (`production`, `preview`, `development`).
+  - Added `src/lib/supabase/client.ts`, `src/lib/supabase/persistence.ts`, and `src/components/auth/SupabaseSessionSync.tsx` for auto-loading and debounced cloud saving of onboarding state, household, balcony, locked plan, BOM, tasks, lessons, and diagnosis history.
+- **3-Tab Consumer Architecture (`Studio` · `Carrot Coach` · `Dr. Spinach`):**
+  - **Studio (`src/components/studio/StudioColdStart.tsx`, `LockedStudioHome.tsx`, `AskAiRedesignBar.tsx`, `src/app/page.tsx`):**
+    - Cold start Welcome → Step 1 Voice Bot (no login wall) → Sign-In Gate (Supabase Email/Password + Magic Link) → Step 2 Scan Bill (skippable) → Step 3 Balcony Photos (required length/width) → Tailored Plans + **Ask AI to Redesign** (`POST /api/plan/redesign` calling Claude Code's `interpretDesignRequest` + `designFarmlet`, with Undo & Start Over) → **Lock In Plan**.
+    - Post-lock: hides plan comparison and displays `LockedStudioHome` + `RoiTracker` alongside the untouched 3D CAD / Example viewport.
+  - **Carrot Coach (`src/components/coach/CarrotCoachPanel.tsx`, `POST /api/coach/qa`):**
+    - Unlocks once a plan is locked; includes Journey Overview (Weeks 1–8), Part 1 Setup & BOM (`BomChecklist` + `careSchedules` with Bulbul voice), and Part 2 Farming Academy (3-language reader + Bulbul audio + Sarvam 105B lesson Q&A).
+  - **Dr. Spinach (`src/components/coach/DrSpinachPanel.tsx`):**
+    - Instant leaf diagnosis with Bulbul remedy + Supabase history, plus interactive filterable **Signs to Look For** visual field guide.
+- **Boundary Respected:** Zero edits to `src/components/three/*` or `src/app/api/render/concept/route.ts` while Claude Code works on CAD rendering.

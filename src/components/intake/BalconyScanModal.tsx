@@ -9,8 +9,14 @@ import { prepareImageForVision } from '@/lib/clientMedia';
 const DIRECTIONS: CompassDirection[] = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 
 export function BalconyScanModal() {
-  const { activeModal, setActiveModal, setBalcony, setUploadedBalconyPhoto } =
-    useFarmletStore();
+  const {
+    activeModal,
+    setActiveModal,
+    setBalcony,
+    setUploadedBalconyPhoto,
+    studioPhase,
+    setStudioPhase,
+  } = useFarmletStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [files, setFiles] = useState<File[]>([]);
@@ -68,6 +74,9 @@ export function BalconyScanModal() {
         );
       }
       setBalcony(data.balcony);
+      if (studioPhase === 'balcony') {
+        setStudioPhase('plans');
+      }
       setActiveModal(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Balcony scan failed.');
@@ -160,10 +169,12 @@ export function BalconyScanModal() {
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="mb-1.5 block text-xs font-medium text-gray-700">
-              Length in ft (optional)
+              Length in ft *
             </label>
             <input
               type="number"
+              required
+              min="2"
               step="0.5"
               value={lengthFt}
               onChange={(e) => setLengthFt(e.target.value)}
@@ -173,10 +184,12 @@ export function BalconyScanModal() {
           </div>
           <div>
             <label className="mb-1.5 block text-xs font-medium text-gray-700">
-              Width in ft (optional)
+              Width in ft *
             </label>
             <input
               type="number"
+              required
+              min="2"
               step="0.5"
               value={widthFt}
               onChange={(e) => setWidthFt(e.target.value)}

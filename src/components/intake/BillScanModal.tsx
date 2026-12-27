@@ -68,6 +68,8 @@ export function BillScanModal() {
     mergeBillItems,
     setActiveTab,
     setMobileSection,
+    studioPhase,
+    setStudioPhase,
     crops,
     household,
   } = useFarmletStore();
@@ -300,8 +302,12 @@ export function BillScanModal() {
     if (goToVoice) {
       setActiveModal('voice');
     } else {
-      setActiveTab('roi');
-      setMobileSection('roi');
+      if (studioPhase === 'bill') {
+        setStudioPhase('balcony');
+      } else {
+        setActiveTab('roi');
+        setMobileSection('roi');
+      }
       setActiveModal(null);
     }
   };

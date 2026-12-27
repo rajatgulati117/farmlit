@@ -17,13 +17,40 @@ import {
   MOCK_LEAF_DIAGNOSIS,
 } from '@/types/fixtures';
 import { CROPS } from '@/data/crops';
-import { generateCareSchedule, generateFarmletPlans } from '@/planner';
+import {
+  designFarmlet,
+  generateCareSchedule,
+  type DesignConstraints,
+  type FarmletDesign,
+} from '@/planner';
+import type {
+  OnboardingStep,
+  PersistedDiagnosisRow,
+  PersistedFarmletRow,
+} from '@/lib/supabase/persistence';
 
+export type MainTab = 'studio' | 'coach' | 'doctor';
+export type StudioPhase =
+  | 'welcome'
+  | 'voice'
+  | 'signin'
+  | 'bill'
+  | 'balcony'
+  | 'plans'
+  | 'locked';
+
+// Legacy aliases kept for compatibility with untouched components
 export type ActiveTab = 'plans' | 'bom' | 'roi' | 'coach' | 'doctor';
 export type MobileSection = 'studio' | 'plans' | 'roi' | 'bom' | 'care';
 export type ActiveModal = 'voice' | 'balcony' | 'bill' | null;
 export type CameraPreset = 'iso' | 'blueprint' | 'plumbing' | 'eye';
 export type StudioViewMode = '3d' | 'render';
+
+export interface AuthUserSummary {
+  id: string;
+  email: string | null;
+  name: string | null;
+}
 
 export interface InspectedItem {
   kind: 'pod' | 'structure' | 'obstacle';
@@ -44,32 +71,46 @@ function buildSchedules(
   return schedules;
 }
 
-const initialPlans = generateFarmletPlans(
-  MOCK_BALCONY_PROFILE,
-  MOCK_HOUSEHOLD_PROFILE
-);
+const initialDesign = designFarmlet(MOCK_BALCONY_PROFILE, MOCK_HOUSEHOLD_PROFILE);
+const initialPlans = initialDesign.plans;
 const initialSchedules = buildSchedules(
   initialPlans,
   MOCK_HOUSEHOLD_PROFILE.preferredLanguage
 );
-const defaultPlanId =
-  initialPlans.find((p) => p.id === 'vertical_tower')?.id ??
-  initialPlans[0]?.id ??
-  'vertical_tower';
+const defaultPlanId = initialPlans[0]?.id ?? 'vertical_tower';
 
 interface FarmletState {
+  // Core domain state
   balcony: BalconyProfile;
   household: HouseholdConsumeProfile;
   crops: Record<string, CropSpec>;
   plans: FarmletPlan[];
+  designStatus: FarmletDesign['status'];
+  designMessage: string | null;
+  designConstraints: DesignConstraints;
+  previousConstraints: DesignConstraints | null;
   selectedPlanId: FarmletPlan['id'];
+  lockedPlanId: FarmletPlan['id'] | null;
   careSchedules: Partial<Record<FarmletPlan['id'], CareSchedule>>;
   completedTaskIds: string[];
   checkedBomKeys: string[];
+  completedLessonIds: string[];
   leafDiagnosis: LeafDiagnosis | null;
+  diagnosisHistory: PersistedDiagnosisRow[];
   isDemoMode: boolean;
 
-  // 3D viewport toggles
+  // Auth & Cloud Sync state
+  authUser: AuthUserSummary | null;
+  isAuthReady: boolean;
+
+  // New 3-Tab + Cold Start Navigation
+  mainTab: MainTab;
+  studioPhase: StudioPhase;
+  voiceCompleted: boolean;
+  billCompleted: boolean;
+  balconyCompleted: boolean;
+
+  // 3D viewport toggles (consumed by untouched src/components/three/)
   xrayMode: boolean;
   showSunHeatmap: boolean;
   showHazardZones: boolean;
@@ -81,13 +122,23 @@ interface FarmletState {
   studioViewMode: StudioViewMode;
   uploadedBalconyPhoto: string | null;
 
-  // UI state
+  // Legacy UI fields
   activeTab: ActiveTab;
   mobileSection: MobileSection;
   activeModal: ActiveModal;
   isVoiceActive: boolean;
 
   // Actions
+  setMainTab: (tab: MainTab) => void;
+  setStudioPhase: (phase: StudioPhase) => void;
+  setAuthUser: (user: AuthUserSummary | null) => void;
+  setAuthReady: (ready: boolean) => void;
+  markVoiceCompleted: () => void;
+  markBillCompleted: () => void;
+  markBalconyCompleted: () => void;
+  lockCurrentPlan: () => void;
+  unlockForRedesign: () => void;
+
   setSelectedPlanId: (id: FarmletPlan['id']) => void;
   setActiveTab: (tab: ActiveTab) => void;
   setMobileSection: (section: MobileSection) => void;
@@ -103,12 +154,26 @@ interface FarmletState {
   setUploadedBalconyPhoto: (dataUrl: string | null) => void;
   toggleTaskCompleted: (taskId: string) => void;
   toggleBomChecked: (key: string) => void;
+  toggleLessonCompleted: (lessonId: string) => void;
+
   setBalcony: (balcony: BalconyProfile) => void;
   setHousehold: (household: HouseholdConsumeProfile) => void;
   mergeHouseholdProfile: (partial: Partial<HouseholdConsumeProfile>) => void;
   mergeBillItems: (items: ProduceConsumptionItem[]) => void;
+
+  applyRedesign: (constraints: DesignConstraints, design: FarmletDesign) => void;
+  undoRedesign: () => void;
+  clearRedesign: () => void;
+
   setLeafDiagnosis: (diagnosis: LeafDiagnosis | null) => void;
+  setDiagnosisHistory: (history: PersistedDiagnosisRow[]) => void;
+  prependDiagnosisHistory: (row: PersistedDiagnosisRow) => void;
   setVoiceActive: (active: boolean) => void;
+  hydrateFromCloud: (
+    row: PersistedFarmletRow,
+    history: PersistedDiagnosisRow[]
+  ) => void;
+  resetToColdStart: () => void;
   resetToDemo: () => void;
 }
 
@@ -119,12 +184,28 @@ export const useFarmletStore = create<FarmletState>()(
       household: MOCK_HOUSEHOLD_PROFILE,
       crops: CROPS,
       plans: initialPlans,
+      designStatus: initialDesign.status,
+      designMessage: initialDesign.message ?? null,
+      designConstraints: {},
+      previousConstraints: null,
       selectedPlanId: defaultPlanId,
+      lockedPlanId: null,
       careSchedules: initialSchedules,
       completedTaskIds: [],
       checkedBomKeys: [],
+      completedLessonIds: [],
       leafDiagnosis: MOCK_LEAF_DIAGNOSIS,
+      diagnosisHistory: [],
       isDemoMode: true,
+
+      authUser: null,
+      isAuthReady: false,
+
+      mainTab: 'studio',
+      studioPhase: 'welcome',
+      voiceCompleted: false,
+      billCompleted: false,
+      balconyCompleted: false,
 
       xrayMode: false,
       showSunHeatmap: false,
@@ -141,6 +222,27 @@ export const useFarmletStore = create<FarmletState>()(
       mobileSection: 'studio',
       activeModal: null,
       isVoiceActive: false,
+
+      setMainTab: (mainTab) => set({ mainTab }),
+      setStudioPhase: (studioPhase) => set({ studioPhase }),
+      setAuthUser: (authUser) => set({ authUser }),
+      setAuthReady: (isAuthReady) => set({ isAuthReady }),
+      markVoiceCompleted: () => set({ voiceCompleted: true }),
+      markBillCompleted: () => set({ billCompleted: true }),
+      markBalconyCompleted: () => set({ balconyCompleted: true }),
+
+      lockCurrentPlan: () =>
+        set((s) => ({
+          lockedPlanId: s.selectedPlanId,
+          studioPhase: 'locked',
+          mainTab: 'studio',
+        })),
+
+      unlockForRedesign: () =>
+        set({
+          studioPhase: 'plans',
+          mainTab: 'studio',
+        }),
 
       setSelectedPlanId: (id) =>
         set({ selectedPlanId: id, inspectedItem: null }),
@@ -178,31 +280,41 @@ export const useFarmletStore = create<FarmletState>()(
             : [...s.checkedBomKeys, key],
         })),
 
+      toggleLessonCompleted: (lessonId) =>
+        set((s) => ({
+          completedLessonIds: s.completedLessonIds.includes(lessonId)
+            ? s.completedLessonIds.filter((id) => id !== lessonId)
+            : [...s.completedLessonIds, lessonId],
+        })),
+
       setBalcony: (balcony) =>
         set((s) => {
-          const plans = generateFarmletPlans(balcony, s.household);
-          const selectedPlanId = plans.some((p) => p.id === s.selectedPlanId)
-            ? s.selectedPlanId
-            : (plans[0]?.id ?? 'budget_diy');
+          const design = designFarmlet(balcony, s.household, s.designConstraints);
+          const plans = design.plans;
+          const selectedPlanId = plans[0]?.id ?? 'budget_diy';
           return {
             balcony,
             plans,
+            designStatus: design.status,
+            designMessage: design.message ?? null,
             selectedPlanId,
             careSchedules: buildSchedules(plans, s.household.preferredLanguage),
             inspectedItem: null,
+            balconyCompleted: true,
             isDemoMode: false,
           };
         }),
 
       setHousehold: (household) =>
         set((s) => {
-          const plans = generateFarmletPlans(s.balcony, household);
-          const selectedPlanId = plans.some((p) => p.id === s.selectedPlanId)
-            ? s.selectedPlanId
-            : (plans[0]?.id ?? 'budget_diy');
+          const design = designFarmlet(s.balcony, household, s.designConstraints);
+          const plans = design.plans;
+          const selectedPlanId = plans[0]?.id ?? 'budget_diy';
           return {
             household,
             plans,
+            designStatus: design.status,
+            designMessage: design.message ?? null,
             selectedPlanId,
             careSchedules: buildSchedules(plans, household.preferredLanguage),
             isDemoMode: false,
@@ -216,15 +328,17 @@ export const useFarmletStore = create<FarmletState>()(
             ...partial,
             items: partial.items ?? s.household.items,
           };
-          const plans = generateFarmletPlans(s.balcony, household);
-          const selectedPlanId = plans.some((p) => p.id === s.selectedPlanId)
-            ? s.selectedPlanId
-            : (plans[0]?.id ?? 'budget_diy');
+          const design = designFarmlet(s.balcony, household, s.designConstraints);
+          const plans = design.plans;
+          const selectedPlanId = plans[0]?.id ?? 'budget_diy';
           return {
             household,
             plans,
+            designStatus: design.status,
+            designMessage: design.message ?? null,
             selectedPlanId,
             careSchedules: buildSchedules(plans, household.preferredLanguage),
+            voiceCompleted: true,
             isDemoMode: false,
           };
         }),
@@ -245,58 +359,207 @@ export const useFarmletStore = create<FarmletState>()(
             ...s.household,
             items: Array.from(existingByKey.values()),
           };
-          const plans = generateFarmletPlans(s.balcony, household);
-          const selectedPlanId = plans.some((p) => p.id === s.selectedPlanId)
-            ? s.selectedPlanId
-            : (plans[0]?.id ?? 'budget_diy');
+          const design = designFarmlet(s.balcony, household, s.designConstraints);
+          const plans = design.plans;
+          const selectedPlanId = plans[0]?.id ?? 'budget_diy';
           return {
             household,
             plans,
+            designStatus: design.status,
+            designMessage: design.message ?? null,
             selectedPlanId,
             careSchedules: buildSchedules(plans, household.preferredLanguage),
+            billCompleted: true,
             isDemoMode: false,
           };
         }),
 
+      applyRedesign: (constraints, design) =>
+        set((s) => {
+          const plans = design.plans;
+          return {
+            previousConstraints: s.designConstraints,
+            designConstraints: constraints,
+            plans,
+            designStatus: design.status,
+            designMessage: design.message ?? null,
+            selectedPlanId: plans[0]?.id ?? s.selectedPlanId,
+            careSchedules: buildSchedules(plans, s.household.preferredLanguage),
+            inspectedItem: null,
+          };
+        }),
+
+      undoRedesign: () =>
+        set((s) => {
+          if (!s.previousConstraints) return s;
+          const restored = s.previousConstraints;
+          const design = designFarmlet(s.balcony, s.household, restored);
+          const plans = design.plans;
+          return {
+            designConstraints: restored,
+            previousConstraints: null,
+            plans,
+            designStatus: design.status,
+            designMessage: design.message ?? null,
+            selectedPlanId: plans[0]?.id ?? s.selectedPlanId,
+            careSchedules: buildSchedules(plans, s.household.preferredLanguage),
+            inspectedItem: null,
+          };
+        }),
+
+      clearRedesign: () =>
+        set((s) => {
+          const design = designFarmlet(s.balcony, s.household, {});
+          const plans = design.plans;
+          return {
+            designConstraints: {},
+            previousConstraints: null,
+            plans,
+            designStatus: design.status,
+            designMessage: design.message ?? null,
+            selectedPlanId: plans[0]?.id ?? s.selectedPlanId,
+            careSchedules: buildSchedules(plans, s.household.preferredLanguage),
+            inspectedItem: null,
+          };
+        }),
+
       setLeafDiagnosis: (leafDiagnosis) => set({ leafDiagnosis }),
+      setDiagnosisHistory: (diagnosisHistory) => set({ diagnosisHistory }),
+      prependDiagnosisHistory: (row) =>
+        set((s) => ({ diagnosisHistory: [row, ...s.diagnosisHistory].slice(0, 10) })),
       setVoiceActive: (isVoiceActive) => set({ isVoiceActive }),
+
+      hydrateFromCloud: (row, history) =>
+        set((s) => {
+          const household =
+            row.household && 'items' in row.household
+              ? (row.household as HouseholdConsumeProfile)
+              : s.household;
+          const balcony =
+            row.balcony && 'dimensionsFt' in row.balcony
+              ? (row.balcony as BalconyProfile)
+              : s.balcony;
+          const constraints =
+            (row.design_constraints as DesignConstraints) ?? {};
+          const design = designFarmlet(balcony, household, constraints);
+          const plans = design.plans;
+          const lockedPlanId = row.locked_plan_id ?? null;
+          const selectedPlanId =
+            lockedPlanId ??
+            (row.selected_plan_id &&
+            plans.some((p) => p.id === row.selected_plan_id)
+              ? row.selected_plan_id
+              : (plans[0]?.id ?? 'budget_diy'));
+
+          const validStep = (step: OnboardingStep): StudioPhase => {
+            if (lockedPlanId) return 'locked';
+            return step;
+          };
+
+          return {
+            household,
+            balcony,
+            designConstraints: constraints,
+            plans,
+            designStatus: design.status,
+            designMessage: design.message ?? null,
+            selectedPlanId,
+            lockedPlanId,
+            careSchedules: buildSchedules(plans, household.preferredLanguage),
+            completedTaskIds: Array.isArray(row.completed_task_ids)
+              ? row.completed_task_ids
+              : [],
+            checkedBomKeys: Array.isArray(row.checked_bom_keys)
+              ? row.checked_bom_keys
+              : [],
+            completedLessonIds: Array.isArray(row.completed_lesson_ids)
+              ? row.completed_lesson_ids
+              : [],
+            diagnosisHistory: history,
+            studioPhase: validStep(row.onboarding_step),
+            isDemoMode: false,
+          };
+        }),
+
+      resetToColdStart: () =>
+        set({
+          balcony: MOCK_BALCONY_PROFILE,
+          household: MOCK_HOUSEHOLD_PROFILE,
+          plans: initialPlans,
+          designStatus: initialDesign.status,
+          designMessage: initialDesign.message ?? null,
+          designConstraints: {},
+          previousConstraints: null,
+          selectedPlanId: initialPlans[0]?.id ?? 'vertical_tower',
+          lockedPlanId: null,
+          careSchedules: initialSchedules,
+          completedTaskIds: [],
+          checkedBomKeys: [],
+          completedLessonIds: [],
+          studioPhase: 'welcome',
+          mainTab: 'studio',
+          voiceCompleted: false,
+          billCompleted: false,
+          balconyCompleted: false,
+          inspectedItem: null,
+          isDemoMode: true,
+        }),
 
       resetToDemo: () =>
         set({
           balcony: MOCK_BALCONY_PROFILE,
           household: MOCK_HOUSEHOLD_PROFILE,
           plans: initialPlans,
+          designStatus: initialDesign.status,
+          designMessage: initialDesign.message ?? null,
+          designConstraints: {},
+          previousConstraints: null,
           selectedPlanId: initialPlans[0]?.id ?? 'vertical_tower',
+          lockedPlanId: null,
           careSchedules: initialSchedules,
           completedTaskIds: [],
           checkedBomKeys: [],
+          completedLessonIds: [],
           leafDiagnosis: MOCK_LEAF_DIAGNOSIS,
           inspectedItem: null,
           isDemoMode: true,
         }),
     }),
     {
-      name: 'farmlit-storage-v2',
+      name: 'farmlit-storage-v3',
       skipHydration: true,
       partialize: (state) => ({
         balcony: state.balcony,
         household: state.household,
+        designConstraints: state.designConstraints,
         selectedPlanId: state.selectedPlanId,
+        lockedPlanId: state.lockedPlanId,
         completedTaskIds: state.completedTaskIds,
         checkedBomKeys: state.checkedBomKeys,
+        completedLessonIds: state.completedLessonIds,
         leafDiagnosis: state.leafDiagnosis,
+        studioPhase: state.studioPhase,
+        voiceCompleted: state.voiceCompleted,
+        billCompleted: state.billCompleted,
+        balconyCompleted: state.balconyCompleted,
         isDemoMode: state.isDemoMode,
       }),
       onRehydrateStorage: () => (state) => {
         if (!state) return;
-        const plans = generateFarmletPlans(state.balcony, state.household);
-        state.plans = plans;
+        const design = designFarmlet(
+          state.balcony,
+          state.household,
+          state.designConstraints ?? {}
+        );
+        state.plans = design.plans;
+        state.designStatus = design.status;
+        state.designMessage = design.message ?? null;
         state.careSchedules = buildSchedules(
-          plans,
+          design.plans,
           state.household.preferredLanguage
         );
-        if (!plans.some((p) => p.id === state.selectedPlanId)) {
-          state.selectedPlanId = plans[0]?.id ?? 'budget_diy';
+        if (!design.plans.some((p) => p.id === state.selectedPlanId)) {
+          state.selectedPlanId = design.plans[0]?.id ?? 'budget_diy';
         }
       },
     }
