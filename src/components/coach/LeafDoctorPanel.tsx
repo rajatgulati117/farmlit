@@ -65,20 +65,20 @@ export function LeafDoctorPanel() {
   };
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-4">
       <div>
-        <h2 className="text-sm font-semibold text-emerald-50">
-          Leaf Doctor (Sarvam Vision)
+        <h2 className="text-base font-semibold tracking-tight text-gray-900">
+          Leaf Doctor (AI Vision)
         </h2>
-        <p className="text-xs text-slate-400">
-          Upload a close-up leaf photo for instant deficiency & pH diagnosis
+        <p className="mt-0.5 text-xs text-gray-500">
+          Upload a close-up leaf photo for instant deficiency &amp; pH diagnosis
         </p>
       </div>
 
       <select
         value={selectedCropId}
         onChange={(e) => setSelectedCropId(e.target.value)}
-        className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-200"
+        className="min-h-[44px] w-full rounded-xl border border-gray-200 bg-white px-3.5 py-2.5 text-xs font-medium text-gray-800 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
         aria-label="Optional crop selector"
       >
         <option value="">Auto-detect crop (or select crop)</option>
@@ -102,64 +102,70 @@ export function LeafDoctorPanel() {
         type="button"
         disabled={isAnalyzing}
         onClick={() => fileInputRef.current?.click()}
-        className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-emerald-500/40 bg-emerald-950/20 px-4 py-4 text-xs font-medium text-emerald-200 transition hover:bg-emerald-950/40 disabled:opacity-50"
+        className="flex min-h-[72px] w-full items-center justify-center gap-2.5 rounded-2xl border-2 border-dashed border-emerald-300 bg-emerald-50/50 px-4 py-5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-50 disabled:opacity-50"
       >
         {isAnalyzing ? (
           <>
-            <Loader2 className="h-4 w-4 animate-spin text-emerald-400" />
+            <Loader2 className="h-4 w-4 animate-spin text-emerald-600" />
             Diagnosing leaf...
           </>
         ) : (
           <>
-            <Camera className="h-4 w-4 text-emerald-400" />
+            <Camera className="h-4 w-4 text-emerald-600" />
             {previewName ? `Analyzed: ${previewName}` : 'Upload / Capture Leaf Photo'}
           </>
         )}
       </button>
 
       {error && (
-        <div className="rounded-xl bg-rose-950/50 px-3 py-2 text-xs text-rose-300">
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
           {error}
         </div>
       )}
 
       {leafDiagnosis && (
-        <div className="rounded-xl border border-amber-500/30 bg-slate-900/70 p-3.5 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+        <div className="space-y-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                leafDiagnosis.status === 'healthy'
+                  ? 'bg-emerald-50 text-emerald-700'
+                  : 'bg-amber-50 text-amber-800'
+              }`}
+            >
               {leafDiagnosis.status === 'healthy' ? (
-                <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
               ) : (
-                <AlertTriangle className="h-4 w-4 text-amber-400" />
+                <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
               )}
               {leafDiagnosis.status.replace(/_/g, ' ').toUpperCase()}
             </span>
             {leafDiagnosis.cropId && (
-              <span className="rounded bg-slate-800 px-2 py-0.5 text-[10px] text-slate-300">
+              <span className="rounded-full bg-[#f5f6f8] px-2.5 py-0.5 text-[10px] font-medium text-gray-600">
                 {leafDiagnosis.cropId}
               </span>
             )}
           </div>
 
-          <p className="text-xs font-medium text-slate-100">
+          <p className="text-xs font-semibold leading-relaxed text-gray-900">
             {leafDiagnosis.summary}
           </p>
 
-          <div className="rounded-lg bg-slate-950/70 p-2.5 text-xs space-y-1.5">
+          <div className="space-y-2 rounded-xl bg-[#f5f6f8] p-3 text-xs">
             <div>
-              <span className="font-semibold text-slate-300">Probable Cause: </span>
-              <span className="text-slate-400">{leafDiagnosis.probableCause}</span>
+              <span className="font-semibold text-gray-800">Probable Cause: </span>
+              <span className="text-gray-600">{leafDiagnosis.probableCause}</span>
             </div>
             <div>
-              <span className="font-semibold text-emerald-300">Action: </span>
-              <span className="text-slate-200">{leafDiagnosis.immediateAction}</span>
+              <span className="font-semibold text-emerald-700">Action: </span>
+              <span className="text-gray-800">{leafDiagnosis.immediateAction}</span>
             </div>
           </div>
 
           <button
             type="button"
             onClick={handleSpeak}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/15 px-3 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/25"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-4 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100"
           >
             <Volume2 className="h-3.5 w-3.5" />
             {isSpeaking ? 'Stop Audio' : 'Hear Hinglish Remedy'}

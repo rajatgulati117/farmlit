@@ -92,7 +92,7 @@ export function ConceptRenderView() {
         className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-white/90 shadow-[0_0_16px_rgba(0,0,0,0.65)]"
         style={{ left: `${sliderPercent}%` }}
       >
-        <div className="absolute left-1/2 top-1/2 flex h-10 w-10 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/80 bg-slate-950/75 text-white shadow-xl backdrop-blur-md">
+        <div className="absolute left-1/2 top-1/2 flex h-10 w-10 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-gray-200 bg-white/95 text-gray-800 shadow-lg backdrop-blur-md">
           <MoveHorizontal className="h-4 w-4" />
         </div>
       </div>
@@ -109,33 +109,33 @@ export function ConceptRenderView() {
       />
 
       {/* Corner Before / After Badges */}
-      <div className="pointer-events-none absolute left-4 top-16 z-20 rounded-full border border-white/25 bg-slate-950/65 px-3 py-1 text-[11px] font-semibold tracking-wide text-white backdrop-blur-md">
+      <div className="pointer-events-none absolute left-4 top-16 z-20 rounded-full border border-white/60 bg-white/85 px-3 py-1 text-[11px] font-semibold tracking-wide text-gray-800 shadow-sm backdrop-blur-md">
         BEFORE · Empty Balcony
       </div>
-      <div className="pointer-events-none absolute right-4 top-16 z-20 inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-950/75 px-3 py-1 text-[11px] font-semibold tracking-wide text-emerald-200 backdrop-blur-md">
-        <Sparkles className="h-3 w-3 text-emerald-400" />
+      <div className="pointer-events-none absolute right-4 top-16 z-20 inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-white/90 px-3 py-1 text-[11px] font-semibold tracking-wide text-emerald-800 shadow-sm backdrop-blur-md">
+        <Sparkles className="h-3 w-3 text-emerald-600" />
         AFTER · {selectedPlan?.title}
       </div>
 
       {/* Bottom Architectural Caption + Metrics Bar */}
       <div className="pointer-events-none absolute inset-x-4 bottom-4 z-20 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-        <div className="pointer-events-auto max-w-lg rounded-2xl border border-white/15 bg-slate-950/75 p-3.5 text-white shadow-2xl backdrop-blur-xl">
-          <div className="flex flex-wrap items-center gap-3 text-[11px] text-emerald-300">
+        <div className="pointer-events-auto max-w-lg rounded-2xl border border-white/60 bg-white/88 p-3.5 text-gray-900 shadow-lg backdrop-blur-xl">
+          <div className="flex flex-wrap items-center gap-3 text-[11px] text-emerald-700">
             <span className="inline-flex items-center gap-1 font-semibold">
               <Layers className="h-3.5 w-3.5" />
               {selectedPlan?.title}
             </span>
-            <span className="inline-flex items-center gap-1">
+            <span className="inline-flex items-center gap-1 font-medium tabular-nums">
               <IndianRupee className="h-3 w-3" />
               Setup ₹
               {selectedPlan?.economics.setupCostInr.toLocaleString('en-IN')}
             </span>
-            <span className="inline-flex items-center gap-1 text-amber-300">
+            <span className="inline-flex items-center gap-1 font-medium text-amber-700">
               <Sun className="h-3 w-3" />
               {balcony.avgDailySunHours}h sun
             </span>
           </div>
-          <p className="mt-1.5 text-xs leading-relaxed text-slate-200">
+          <p className="mt-1.5 text-xs leading-relaxed text-gray-700">
             {isLoadingNote
               ? 'Composing architectural brief with Sarvam 105B...'
               : archNote}
@@ -145,7 +145,7 @@ export function ConceptRenderView() {
         <button
           type="button"
           onClick={handleDownload}
-          className="pointer-events-auto inline-flex items-center gap-1.5 self-start rounded-full border border-white/20 bg-white/90 px-3.5 py-2 text-xs font-semibold text-stone-900 shadow-lg transition hover:bg-white sm:self-end"
+          className="pointer-events-auto inline-flex items-center gap-1.5 self-start rounded-full border border-gray-200 bg-white px-4 py-2 text-xs font-semibold text-gray-900 shadow-md transition hover:bg-gray-50 sm:self-end"
         >
           <Download className="h-3.5 w-3.5" />
           Save Render

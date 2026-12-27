@@ -187,3 +187,15 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
 - Show `constraints.explanation`. It lists what will change, or asks a question when the request was unclear. It is in English, Hindi or Hinglish, following `preferredLanguage`.
 - Keep `constraints` in the store, pass them to every later `designFarmlet` call, and add a "start over" button that clears them.
 - `DesignConstraints`: `priority`, `budgetCapInr`, `extraKeepOutZones: { label, bounds }[]`, `preferCrops`, `avoidCrops`, `avoidSystems`, `explanation`.
+
+## [2026-12-27 11:30 IST] Antigravity — Slice 1: Mobile-First Light-Mode PWA Redesign (Direction B)
+- **Design System ("Direction B — Minimalist Apple Hardware"):** Removed all dark tones across the entire PWA. Standardized on pure white `#FFFFFF` canvas, soft cool stone `#F5F6F8` metric wells, whisper-thin `#E5E7EB` borders, crisp botanical green `#16A34A` (`emerald-600`), `Plus Jakarta Sans`, and `tabular-nums` for ₹ currency alignment.
+- **Responsive Shell & Navigation (`src/app/layout.tsx`, `src/app/manifest.ts`, `src/app/globals.css`, `src/app/page.tsx`, `src/store/useFarmletStore.ts`):**
+  - Added mobile-first single-focus layout with native 5-tab bottom navigation (`Studio | Plans | ₹ ROI | BOM | Care`) + safe-area padding (`viewportFit: 'cover'`, `pb-safe`) and mobile `Care Coach | Leaf Doctor` sub-switcher, while preserving the desktop split-screen (`lg:`).
+- **Light Studio & AI Render (`src/components/three/BalconyScene.tsx`, `SceneHUD.tsx`, `ConceptRenderView.tsx`):**
+  - Pure white/stone 3D studio pedestal, light-blue architectural blueprint X-Ray mode (`#eef7fe` + `#0284c7`), frosted white floating HUD pills, and light Before/After swipe slider controls.
+- **Light Dashboard & Coach (`PlansPanel.tsx`, `RoiTracker.tsx`, `BomChecklist.tsx`, `CareCoachPanel.tsx`, `LeafDoctorPanel.tsx`):**
+  - Redesigned all cards with crisp white surfaces, kitchen coverage & BOM acquisition progress bars, and `44px+` mobile tap targets.
+- **Light Native Mobile Bottom Sheets (`VoiceInterviewModal.tsx`, `BalconyScanModal.tsx`, `BillScanModal.tsx`):**
+  - Converted all 3 intake modals into slide-up mobile bottom sheets (`rounded-t-3xl` with drag handle on mobile, centered card on desktop) with zero dark tones.
+- **Verification:** `npm run typecheck` passed cleanly; zero dark background classes remain.

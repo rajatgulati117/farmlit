@@ -20,6 +20,7 @@ import { CROPS } from '@/data/crops';
 import { generateCareSchedule, generateFarmletPlans } from '@/planner';
 
 export type ActiveTab = 'plans' | 'bom' | 'roi' | 'coach' | 'doctor';
+export type MobileSection = 'studio' | 'plans' | 'roi' | 'bom' | 'care';
 export type ActiveModal = 'voice' | 'balcony' | 'bill' | null;
 export type CameraPreset = 'iso' | 'blueprint' | 'plumbing' | 'eye';
 export type StudioViewMode = '3d' | 'render';
@@ -82,12 +83,14 @@ interface FarmletState {
 
   // UI state
   activeTab: ActiveTab;
+  mobileSection: MobileSection;
   activeModal: ActiveModal;
   isVoiceActive: boolean;
 
   // Actions
   setSelectedPlanId: (id: FarmletPlan['id']) => void;
   setActiveTab: (tab: ActiveTab) => void;
+  setMobileSection: (section: MobileSection) => void;
   setActiveModal: (modal: ActiveModal) => void;
   toggleXrayMode: () => void;
   toggleSunHeatmap: () => void;
@@ -135,12 +138,14 @@ export const useFarmletStore = create<FarmletState>()(
       uploadedBalconyPhoto: null,
 
       activeTab: 'plans',
+      mobileSection: 'studio',
       activeModal: null,
       isVoiceActive: false,
 
       setSelectedPlanId: (id) =>
         set({ selectedPlanId: id, inspectedItem: null }),
       setActiveTab: (tab) => set({ activeTab: tab }),
+      setMobileSection: (mobileSection) => set({ mobileSection }),
       setActiveModal: (activeModal) => set({ activeModal }),
       toggleXrayMode: () => set((s) => ({ xrayMode: !s.xrayMode })),
       toggleSunHeatmap: () =>

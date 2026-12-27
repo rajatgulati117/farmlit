@@ -11,7 +11,7 @@ export function RoiTracker() {
 
   if (!plan) {
     return (
-      <div className="text-xs text-slate-400">
+      <div className="rounded-2xl border border-gray-200 bg-white p-4 text-xs text-gray-500">
         Select or generate a plan to view ₹ ROI details.
       </div>
     );
@@ -27,94 +27,116 @@ export function RoiTracker() {
   const currentMonthlySpend = Math.round(currentWeeklySpend * 4.33);
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-4">
       <div>
-        <h2 className="text-sm font-semibold text-emerald-50">
-          ₹ Household ROI & Savings (Est.)
+        <h2 className="text-base font-semibold tracking-tight text-gray-900">
+          ₹ Household ROI &amp; Savings
         </h2>
-        <p className="text-xs text-slate-400">
-          Based on {household.householdSize}-person household produce spend
+        <p className="mt-0.5 text-xs text-gray-500">
+          Estimated for {household.householdSize}-person household produce spend
         </p>
       </div>
 
-      <div className="grid grid-cols-2 gap-2.5">
-        <div className="rounded-xl border border-emerald-500/25 bg-emerald-950/40 p-3">
-          <div className="flex items-center gap-1.5 text-[11px] text-emerald-300">
+      <div className="grid grid-cols-2 gap-3 tabular-nums">
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3.5">
+          <div className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-700">
             <TrendingUp className="h-3.5 w-3.5" />
             Monthly Net Savings
           </div>
-          <div className="mt-1 text-xl font-bold text-emerald-200">
+          <div className="mt-1.5 text-2xl font-bold tracking-tight text-emerald-800">
             ₹{economics.monthlyNetSavingsInr.toLocaleString('en-IN')}
           </div>
-          <div className="mt-0.5 text-[10px] text-slate-400">
+          <div className="mt-1 text-[10px] leading-snug text-emerald-700/80">
             Gross ₹{economics.monthlyGrossSavingsInr} − ₹
             {economics.monthlyElectricityAndNutrientInr} running cost
           </div>
         </div>
 
-        <div className="rounded-xl border border-sky-500/25 bg-sky-950/30 p-3">
-          <div className="flex items-center gap-1.5 text-[11px] text-sky-300">
+        <div className="rounded-2xl border border-sky-200 bg-sky-50/70 p-3.5">
+          <div className="flex items-center gap-1.5 text-[11px] font-medium text-sky-700">
             <Calendar className="h-3.5 w-3.5" />
             Payback Period
           </div>
-          <div className="mt-1 text-xl font-bold text-sky-200">
-            {neverPaysBack ? 'N/A' : `${economics.paybackWeeks} weeks`}
+          <div className="mt-1.5 text-2xl font-bold tracking-tight text-sky-900">
+            {neverPaysBack ? 'N/A' : `${economics.paybackWeeks} wks`}
           </div>
-          <div className="mt-0.5 text-[10px] text-slate-400">
+          <div className="mt-1 text-[10px] leading-snug text-sky-700/80">
             {neverPaysBack
               ? 'Does not pay back on current items'
               : `Setup: ₹${economics.setupCostInr.toLocaleString('en-IN')}`}
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-          <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-            <Wallet className="h-3.5 w-3.5 text-amber-400" />
+        <div className="rounded-2xl border border-gray-200 bg-white p-3.5">
+          <div className="flex items-center gap-1.5 text-[11px] font-medium text-gray-500">
+            <Wallet className="h-3.5 w-3.5 text-amber-500" />
             Current Sabzi Spend
           </div>
-          <div className="mt-1 text-base font-semibold text-slate-100">
-            ₹{currentMonthlySpend.toLocaleString('en-IN')}/mo
+          <div className="mt-1.5 text-lg font-semibold text-gray-900">
+            ₹{currentMonthlySpend.toLocaleString('en-IN')}
+            <span className="text-xs font-normal text-gray-400">/mo</span>
           </div>
-          <div className="mt-0.5 text-[10px] text-slate-400">
-            ~₹{currentWeeklySpend}/week across {household.items.length} items
+          <div className="mt-1 text-[10px] text-gray-500">
+            ~₹{currentWeeklySpend}/wk across {household.items.length} items
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-          <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-            <Zap className="h-3.5 w-3.5 text-emerald-400" />
+        <div className="rounded-2xl border border-gray-200 bg-white p-3.5">
+          <div className="flex items-center gap-1.5 text-[11px] font-medium text-gray-500">
+            <Zap className="h-3.5 w-3.5 text-emerald-600" />
             Annual Net Savings
           </div>
-          <div className="mt-1 text-base font-semibold text-emerald-300">
-            ₹{economics.annualNetSavingsInr.toLocaleString('en-IN')}/yr
+          <div className="mt-1.5 text-lg font-semibold text-emerald-700">
+            ₹{economics.annualNetSavingsInr.toLocaleString('en-IN')}
+            <span className="text-xs font-normal text-emerald-600/70">/yr</span>
           </div>
-          <div className="mt-0.5 text-[10px] text-slate-400">
+          <div className="mt-1 text-[10px] text-gray-500">
             Covers {plan.coveragePercent}% of growable produce
           </div>
         </div>
       </div>
 
-      <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-3">
-        <div className="mb-2 text-xs font-medium text-slate-200">
+      {/* Kitchen Coverage Progress Bar */}
+      <div className="rounded-2xl border border-gray-200 bg-white p-4">
+        <div className="flex items-center justify-between text-xs">
+          <span className="font-semibold text-gray-900">
+            Growable Kitchen Coverage
+          </span>
+          <span className="font-semibold text-emerald-600 tabular-nums">
+            {plan.coveragePercent}%
+          </span>
+        </div>
+        <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#f5f6f8]">
+          <div
+            className="h-full rounded-full bg-emerald-600 transition-all duration-300"
+            style={{ width: `${Math.min(100, Math.max(0, plan.coveragePercent))}%` }}
+          />
+        </div>
+      </div>
+
+      <div className="rounded-2xl border border-gray-200 bg-white p-4">
+        <div className="mb-3 text-xs font-semibold text-gray-900">
           Target Weekly Household Items
         </div>
-        <div className="space-y-1.5">
+        <div className="divide-y divide-gray-100">
           {household.items.map((item, idx) => (
             <div
               key={`${item.cropId ?? item.cropName}-${idx}`}
-              className="flex items-center justify-between text-xs"
+              className="flex items-center justify-between py-2.5 text-xs first:pt-0 last:pb-0"
             >
-              <span className="text-slate-300">
-                {item.cropName}
+              <div className="flex flex-wrap items-center gap-1.5 pr-2">
+                <span className="font-medium text-gray-800">
+                  {item.cropName}
+                </span>
                 {item.cropId === null && (
-                  <span className="ml-1.5 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">
+                  <span className="rounded-full bg-[#f5f6f8] px-2 py-0.5 text-[10px] font-medium text-gray-500">
                     Not hydro-growable
                   </span>
                 )}
-              </span>
-              <span className="text-slate-400">
+              </div>
+              <span className="shrink-0 text-gray-500 tabular-nums">
                 {item.weeklyGrams}g/wk ·{' '}
-                <span className="text-emerald-300">
+                <span className="font-semibold text-emerald-700">
                   ₹{item.weeklySpendInr ?? 0}/wk
                 </span>
               </span>

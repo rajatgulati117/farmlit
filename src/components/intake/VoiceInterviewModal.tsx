@@ -354,23 +354,26 @@ export function VoiceInterviewModal() {
     mode === 'live' ? liveTranscript : interviewState?.transcript ?? [];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-gray-900/30 p-0 backdrop-blur-xs sm:items-center sm:p-4">
       <audio ref={audioElRef} autoPlay playsInline className="hidden" />
 
-      <div className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-emerald-500/30 bg-slate-900 shadow-2xl">
+      <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-gray-200 bg-white shadow-2xl sm:max-h-[85vh] sm:rounded-2xl">
+        {/* Mobile Drag Handle */}
+        <div className="mx-auto mt-2.5 h-1.5 w-10 shrink-0 rounded-full bg-gray-200 sm:hidden" />
+
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
-          <div>
-            <h2 className="text-sm font-semibold text-emerald-50">
+        <div className="flex items-center justify-between gap-2 border-b border-gray-100 px-5 py-3.5">
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold tracking-tight text-gray-900">
               Kitchen-Table Voice Interview
             </h2>
-            <p className="text-[11px] text-slate-400">
+            <p className="truncate text-[11px] text-gray-500">
               {mode === 'live'
                 ? 'Live Sarvam voice call · 3D balcony updates as you speak'
                 : 'Text & clip fallback · 3D balcony updates per turn'}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <select
               value={language}
               disabled={liveStatus === 'connected' || liveStatus === 'connecting'}
@@ -379,7 +382,7 @@ export function VoiceInterviewModal() {
                 setLanguage(next);
                 if (mode === 'clip') void startClipSession(next);
               }}
-              className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-emerald-200 disabled:opacity-50"
+              className="rounded-lg border border-gray-200 bg-[#f5f6f8] px-2.5 py-1.5 text-xs font-medium text-gray-800 outline-none focus:border-emerald-500 disabled:opacity-50"
               aria-label="Interview language"
             >
               {VOICE_LANGUAGES.map((opt) => (
@@ -395,7 +398,8 @@ export function VoiceInterviewModal() {
                 void destroyCall();
                 setActiveModal(null);
               }}
-              className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-gray-400 transition hover:bg-gray-100 hover:text-gray-700"
+              aria-label="Close voice interview"
             >
               <X className="h-4 w-4" />
             </button>
@@ -403,18 +407,18 @@ export function VoiceInterviewModal() {
         </div>
 
         {/* Transcript / Live Call Area */}
-        <div ref={scrollRef} className="flex-1 space-y-2.5 overflow-y-auto p-4">
+        <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto bg-[#fafafa] p-5">
           {mode === 'live' && liveStatus === 'idle' && transcriptToShow.length === 0 && (
-            <div className="flex flex-col items-center justify-center py-8 text-center space-y-3">
-              <div className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/15 ring-1 ring-emerald-400/40">
-                <Phone className="h-6 w-6 text-emerald-400" />
+            <div className="flex flex-col items-center justify-center space-y-3 py-8 text-center">
+              <div className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-50 ring-1 ring-emerald-200">
+                <Phone className="h-6 w-6 text-emerald-600" />
               </div>
               <div className="space-y-1">
-                <p className="text-sm font-medium text-emerald-50">
+                <p className="text-sm font-semibold text-gray-900">
                   Ready for a live voice chat in{' '}
-                  <span className="capitalize text-emerald-300">{language}</span>
+                  <span className="capitalize text-emerald-700">{language}</span>
                 </p>
-                <p className="max-w-xs text-xs text-slate-400">
+                <p className="max-w-xs text-xs leading-relaxed text-gray-500">
                   Tap below to connect your mic. Our bot will ask about your
                   family size, favorite sabzis, and budget.
                 </p>
@@ -430,10 +434,10 @@ export function VoiceInterviewModal() {
               }`}
             >
               <div
-                className={`max-w-[85%] rounded-xl px-3 py-2 text-xs leading-relaxed ${
+                className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
                   msg.speaker === 'user'
-                    ? 'bg-emerald-600/30 text-emerald-100 ring-1 ring-emerald-500/30'
-                    : 'bg-slate-800 text-slate-200'
+                    ? 'bg-emerald-600 text-white'
+                    : 'border border-gray-200 bg-white text-gray-800 shadow-2xs'
                 }`}
               >
                 {msg.text}
@@ -442,7 +446,7 @@ export function VoiceInterviewModal() {
           ))}
 
           {(isLoading || liveStatus === 'connecting') && (
-            <div className="flex items-center gap-2 text-xs text-emerald-300">
+            <div className="flex items-center gap-2 text-xs font-medium text-emerald-700">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
               {liveStatus === 'connecting'
                 ? 'Connecting to live voice bot (a few seconds)...'
@@ -453,15 +457,15 @@ export function VoiceInterviewModal() {
 
         {/* Captured Produce Chips */}
         {activeItems.length > 0 && (
-          <div className="border-t border-slate-800 bg-slate-950/60 px-4 py-2">
-            <div className="mb-1 text-[10px] font-medium text-slate-400">
-              Captured Produce:
+          <div className="border-t border-gray-100 bg-white px-5 py-2.5">
+            <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
+              Captured Produce
             </div>
             <div className="flex flex-wrap gap-1.5">
               {activeItems.map((item, idx) => (
                 <span
                   key={`${item.cropId ?? item.cropName}-${idx}`}
-                  className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] text-emerald-300"
+                  className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 ring-1 ring-emerald-200/80"
                 >
                   {item.cropName}
                   {item.cropId === null && ' (cannot grow)'}
@@ -472,20 +476,20 @@ export function VoiceInterviewModal() {
         )}
 
         {error && (
-          <div className="border-t border-rose-500/20 bg-rose-950/40 px-4 py-2 text-[11px] text-rose-300">
+          <div className="border-t border-rose-200 bg-rose-50 px-5 py-2 text-[11px] font-medium text-rose-700">
             {error}
           </div>
         )}
 
         {/* Controls */}
-        <div className="space-y-2 border-t border-slate-800 bg-slate-950/80 p-3">
+        <div className="pb-safe space-y-2.5 border-t border-gray-100 bg-white p-4">
           {mode === 'live' ? (
             <div className="flex items-center gap-2">
               {liveStatus === 'idle' || liveStatus === 'ended' ? (
                 <button
                   type="button"
                   onClick={handleStartLiveCall}
-                  className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+                  className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-emerald-700"
                 >
                   <Phone className="h-4 w-4" />
                   {liveStatus === 'ended'
@@ -498,10 +502,10 @@ export function VoiceInterviewModal() {
                     type="button"
                     onClick={handleToggleMute}
                     disabled={liveStatus === 'connecting'}
-                    className={`flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold transition ${
+                    className={`flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-semibold transition ${
                       isMuted
-                        ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/40'
-                        : 'bg-emerald-500/20 text-emerald-200 ring-1 ring-emerald-500/40'
+                        ? 'border-amber-300 bg-amber-50 text-amber-800'
+                        : 'border-emerald-300 bg-emerald-50 text-emerald-800'
                     }`}
                   >
                     {isMuted ? (
@@ -510,14 +514,15 @@ export function VoiceInterviewModal() {
                       </>
                     ) : (
                       <>
-                        <Mic className="h-4 w-4 animate-pulse" /> Live Mic On
+                        <Mic className="h-4 w-4 animate-pulse text-emerald-600" />{' '}
+                        Live Mic On
                       </>
                     )}
                   </button>
                   <button
                     type="button"
                     onClick={handleEndLiveCall}
-                    className="flex items-center justify-center gap-1.5 rounded-xl bg-rose-500/20 px-4 py-2.5 text-xs font-semibold text-rose-300 ring-1 ring-rose-500/40 hover:bg-rose-500/30"
+                    className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
                   >
                     <PhoneOff className="h-4 w-4" />
                     End
@@ -532,7 +537,7 @@ export function VoiceInterviewModal() {
                 stopSpeaking();
                 setActiveModal(null);
               }}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700"
             >
               <CheckCircle2 className="h-4 w-4" />
               View Updated 3D Farmlet Plans
@@ -543,10 +548,10 @@ export function VoiceInterviewModal() {
                 type="button"
                 onClick={toggleRecording}
                 disabled={isLoading}
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition ${
+                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition ${
                   isRecording
-                    ? 'animate-pulse bg-rose-500 text-white'
-                    : 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
+                    ? 'animate-pulse bg-rose-600 text-white'
+                    : 'border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
                 }`}
                 title={isRecording ? 'Stop recording' : 'Record voice clip'}
               >
@@ -562,13 +567,13 @@ export function VoiceInterviewModal() {
                 value={textInput}
                 onChange={(e) => setTextInput(e.target.value)}
                 placeholder="Type reply (e.g. 4 people, palak & dhaniya)..."
-                className="h-9 flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
+                className="h-11 flex-1 rounded-xl border border-gray-200 bg-[#f5f6f8] px-3.5 text-xs text-gray-900 placeholder:text-gray-400 focus:border-emerald-500 focus:bg-white focus:outline-none"
               />
 
               <button
                 type="submit"
                 disabled={isLoading || !textInput.trim()}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500 text-slate-950 disabled:opacity-40"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white transition hover:bg-emerald-700 disabled:opacity-40"
                 aria-label="Send reply"
               >
                 <Send className="h-4 w-4" />
@@ -583,16 +588,16 @@ export function VoiceInterviewModal() {
                 void destroyCall();
                 setActiveModal(null);
               }}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500/20 px-4 py-2 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-400/40"
+              className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
             >
-              <CheckCircle2 className="h-4 w-4" />
+              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
               Interview Complete — View Updated 3D Plans
             </button>
           )}
 
-          <div className="flex items-center justify-between text-[10px] text-slate-500">
+          <div className="flex items-center justify-between pt-0.5 text-[11px] text-gray-500">
             <span className="inline-flex items-center gap-1">
-              <Volume2 className="h-3 w-3" />
+              <Volume2 className="h-3.5 w-3.5 text-gray-400" />
               {mode === 'live'
                 ? 'Powered by Daily + Sarvam'
                 : 'Clip / text fallback'}
@@ -610,9 +615,9 @@ export function VoiceInterviewModal() {
                   setMode('live');
                 }
               }}
-              className="inline-flex items-center gap-1 text-emerald-400 hover:underline"
+              className="inline-flex items-center gap-1 font-medium text-emerald-700 hover:underline"
             >
-              <MessageSquare className="h-3 w-3" />
+              <MessageSquare className="h-3.5 w-3.5" />
               {mode === 'live' ? 'Use text / clip instead' : 'Switch to live call'}
             </button>
           </div>

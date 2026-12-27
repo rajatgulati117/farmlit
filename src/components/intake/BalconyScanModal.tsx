@@ -77,24 +77,28 @@ export function BalconyScanModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-gray-900/30 p-0 backdrop-blur-xs sm:items-center sm:p-4">
       <form
         onSubmit={handleAnalyze}
-        className="w-full max-w-md rounded-2xl border border-emerald-500/30 bg-slate-900 p-5 shadow-2xl space-y-4"
+        className="pb-safe w-full max-w-md space-y-4 rounded-t-3xl border border-gray-200 bg-white p-5 shadow-2xl sm:rounded-2xl"
       >
+        {/* Mobile Drag Handle */}
+        <div className="mx-auto -mt-1.5 h-1.5 w-10 rounded-full bg-gray-200 sm:hidden" />
+
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-sm font-semibold text-emerald-50">
+            <h2 className="text-base font-semibold tracking-tight text-gray-900">
               Scan Your Balcony
             </h2>
-            <p className="text-[11px] text-slate-400">
-              Upload 1–3 photos to generate your 3D layout & sun zones
+            <p className="mt-0.5 text-xs text-gray-500">
+              Upload 1–3 photos to generate your 3D layout &amp; sun zones
             </p>
           </div>
           <button
             type="button"
             onClick={() => setActiveModal(null)}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-800"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-gray-400 transition hover:bg-gray-100 hover:text-gray-700"
+            aria-label="Close balcony scanner"
           >
             <X className="h-4 w-4" />
           </button>
@@ -112,9 +116,9 @@ export function BalconyScanModal() {
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-sky-500/40 bg-sky-950/20 px-4 py-5 text-xs font-medium text-sky-200 hover:bg-sky-950/40"
+          className="flex min-h-[84px] w-full items-center justify-center gap-2.5 rounded-2xl border-2 border-dashed border-sky-300 bg-sky-50/50 px-4 py-5 text-xs font-semibold text-sky-800 transition hover:bg-sky-50"
         >
-          <Camera className="h-4 w-4 text-sky-400" />
+          <Camera className="h-4 w-4 text-sky-600" />
           {files.length > 0
             ? `${files.length} photo(s) selected`
             : 'Choose 1–3 Balcony Photos'}
@@ -122,14 +126,14 @@ export function BalconyScanModal() {
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="mb-1 flex items-center gap-1 text-[11px] text-slate-300">
-              <Compass className="h-3 w-3 text-amber-400" />
+            <label className="mb-1.5 flex items-center gap-1 text-xs font-medium text-gray-700">
+              <Compass className="h-3.5 w-3.5 text-amber-500" />
               Facing Direction
             </label>
             <select
               value={compass}
               onChange={(e) => setCompass(e.target.value as CompassDirection)}
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100"
+              className="min-h-[42px] w-full rounded-xl border border-gray-200 bg-[#f5f6f8] px-3 py-2 text-xs font-medium text-gray-900 outline-none focus:border-emerald-500 focus:bg-white"
             >
               {DIRECTIONS.map((d) => (
                 <option key={d} value={d}>
@@ -140,22 +144,22 @@ export function BalconyScanModal() {
           </div>
 
           <div>
-            <label className="mb-1 block text-[11px] text-slate-300">
-              Scale Reference (optional)
+            <label className="mb-1.5 block text-xs font-medium text-gray-700">
+              Scale Reference
             </label>
             <input
               type="text"
               value={scaleAnchor}
               onChange={(e) => setScaleAnchor(e.target.value)}
               placeholder="e.g. 1 ft floor tiles"
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500"
+              className="min-h-[42px] w-full rounded-xl border border-gray-200 bg-[#f5f6f8] px-3 py-2 text-xs text-gray-900 placeholder:text-gray-400 outline-none focus:border-emerald-500 focus:bg-white"
             />
           </div>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="mb-1 block text-[11px] text-slate-300">
+            <label className="mb-1.5 block text-xs font-medium text-gray-700">
               Length in ft (optional)
             </label>
             <input
@@ -164,11 +168,11 @@ export function BalconyScanModal() {
               value={lengthFt}
               onChange={(e) => setLengthFt(e.target.value)}
               placeholder="e.g. 8"
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500"
+              className="min-h-[42px] w-full rounded-xl border border-gray-200 bg-[#f5f6f8] px-3 py-2 text-xs text-gray-900 placeholder:text-gray-400 outline-none focus:border-emerald-500 focus:bg-white tabular-nums"
             />
           </div>
           <div>
-            <label className="mb-1 block text-[11px] text-slate-300">
+            <label className="mb-1.5 block text-xs font-medium text-gray-700">
               Width in ft (optional)
             </label>
             <input
@@ -177,13 +181,13 @@ export function BalconyScanModal() {
               value={widthFt}
               onChange={(e) => setWidthFt(e.target.value)}
               placeholder="e.g. 4"
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500"
+              className="min-h-[42px] w-full rounded-xl border border-gray-200 bg-[#f5f6f8] px-3 py-2 text-xs text-gray-900 placeholder:text-gray-400 outline-none focus:border-emerald-500 focus:bg-white tabular-nums"
             />
           </div>
         </div>
 
         {error && (
-          <div className="rounded-xl bg-rose-950/50 px-3 py-2 text-xs text-rose-300">
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
             {error}
           </div>
         )}
@@ -191,12 +195,12 @@ export function BalconyScanModal() {
         <button
           type="submit"
           disabled={isLoading}
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+          className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
         >
           {isLoading ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
-              Analyzing Balcony & Sunlight...
+              Analyzing Balcony &amp; Sunlight...
             </>
           ) : (
             'Build My 3D Balcony'

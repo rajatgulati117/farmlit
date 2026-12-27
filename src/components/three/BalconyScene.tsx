@@ -188,25 +188,25 @@ function StudioPedestal({
       <mesh position={[0, -0.045, 0]} receiveShadow>
         <cylinderGeometry args={[discRadius, discRadius + 0.08, 0.08, 64]} />
         <meshStandardMaterial
-          color={xrayMode ? '#0f172a' : '#ebe4d8'}
-          roughness={0.85}
-          metalness={xrayMode ? 0.25 : 0.02}
+          color={xrayMode ? '#e0f2fe' : '#ffffff'}
+          roughness={0.82}
+          metalness={0.02}
         />
       </mesh>
       {/* Thin Studio Rim Accent */}
       <mesh position={[0, -0.002, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <ringGeometry args={[discRadius - 0.03, discRadius, 64]} />
+        <ringGeometry args={[discRadius - 0.025, discRadius, 64]} />
         <meshBasicMaterial
-          color={xrayMode ? '#10b981' : '#d4c8b8'}
+          color={xrayMode ? '#0284c7' : '#e5e7eb'}
           transparent
-          opacity={xrayMode ? 0.45 : 0.7}
+          opacity={xrayMode ? 0.4 : 0.9}
         />
       </mesh>
 
-      {/* X-Ray CAD Grid */}
+      {/* X-Ray Blueprint Grid (Light Architectural Blueprint!) */}
       {xrayMode && (
         <gridHelper
-          args={[discRadius * 2.2, 16, '#10b981', '#1e293b']}
+          args={[discRadius * 2.2, 16, '#0284c7', '#bae6fd']}
           position={[0, 0.004, 0]}
         />
       )}
@@ -488,8 +488,8 @@ export function BalconyScene({
   const bounds = useMemo(() => computeAssemblyBounds(plan), [plan]);
 
   const bgClass = xrayMode
-    ? 'bg-gradient-to-b from-[#07110d] via-[#0b1812] to-[#08100d]'
-    : 'bg-gradient-to-b from-[#faf7f2] via-[#f4efe6] to-[#ece4d7]';
+    ? 'bg-gradient-to-b from-[#f0f9ff] via-[#e8f4fc] to-[#e0f2fe]'
+    : 'bg-gradient-to-b from-[#ffffff] via-[#f8f9fb] to-[#f2f4f7]';
 
   return (
     <div className={`h-full w-full transition-colors duration-500 ${bgClass}`}>
@@ -500,19 +500,19 @@ export function BalconyScene({
         camera={{ position: [5.5, 4.2, 6.2], fov: 32 }}
         onPointerMissed={() => onInspect(null)}
       >
-        <color attach="background" args={[xrayMode ? '#08110d' : '#f5f0e7']} />
+        <color attach="background" args={[xrayMode ? '#eef7fe' : '#f6f7f9']} />
 
-        {/* Clean Studio Softbox Environment Lighting */}
+        {/* Clean Bright Studio Softbox Environment Lighting */}
         <Environment
-          preset={xrayMode ? 'night' : 'studio'}
-          environmentIntensity={xrayMode ? 0.25 : 0.7}
+          preset="studio"
+          environmentIntensity={xrayMode ? 0.5 : 0.75}
         />
 
         <hemisphereLight
           args={
             xrayMode
-              ? ['#38bdf8', '#0f172a', 0.6]
-              : ['#ffffff', '#e6dac8', 0.8]
+              ? ['#e0f2fe', '#cbd5e1', 0.85]
+              : ['#ffffff', '#e5e7eb', 0.85]
           }
         />
         <directionalLight

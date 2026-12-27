@@ -67,6 +67,7 @@ export function BillScanModal() {
     setActiveModal,
     mergeBillItems,
     setActiveTab,
+    setMobileSection,
     crops,
     household,
   } = useFarmletStore();
@@ -300,24 +301,28 @@ export function BillScanModal() {
       setActiveModal('voice');
     } else {
       setActiveTab('roi');
+      setMobileSection('roi');
       setActiveModal(null);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
-      <div className="flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-emerald-500/30 bg-slate-900 shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-gray-900/30 p-0 backdrop-blur-xs sm:items-center sm:p-4">
+      <div className="flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl border border-gray-200 bg-white shadow-2xl sm:max-h-[88vh] sm:rounded-2xl">
+        {/* Mobile Drag Handle */}
+        <div className="mx-auto mt-2.5 h-1.5 w-10 shrink-0 rounded-full bg-gray-200 sm:hidden" />
+
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
+        <div className="flex items-center justify-between border-b border-gray-100 px-5 py-3.5">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/15 ring-1 ring-amber-400/30">
-              <Receipt className="h-4 w-4 text-amber-400" />
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 ring-1 ring-amber-200/80">
+              <Receipt className="h-4 w-4 text-amber-600" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-emerald-50">
+              <h2 className="text-sm font-semibold tracking-tight text-gray-900">
                 Scan Sabzi / Grocery Bill
               </h2>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-gray-500">
                 {stage === 'upload' &&
                   'Upload 1–3 Blinkit, Zepto, BigBasket, or local market bills'}
                 {stage === 'scanning' &&
@@ -330,7 +335,7 @@ export function BillScanModal() {
           <button
             type="button"
             onClick={handleClose}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-gray-400 transition hover:bg-gray-100 hover:text-gray-700"
             aria-label="Close bill scanner"
           >
             <X className="h-4 w-4" />
@@ -355,16 +360,16 @@ export function BillScanModal() {
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={bills.length >= 3}
-                className="flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-amber-500/40 bg-amber-950/15 px-4 py-6 text-center transition hover:bg-amber-950/30 disabled:opacity-50"
+                className="flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-amber-300 bg-amber-50/40 px-4 py-6 text-center transition hover:bg-amber-50 disabled:opacity-50"
               >
-                <Upload className="h-5 w-5 text-amber-400" />
-                <div className="text-xs font-medium text-amber-100">
+                <Upload className="h-5 w-5 text-amber-600" />
+                <div className="text-xs font-semibold text-amber-900">
                   {bills.length >= 3
                     ? 'Maximum 3 bills selected'
                     : 'Tap to upload 1–3 bill screenshots or photos'}
                 </div>
-                <div className="text-[11px] text-slate-400">
-                  JPEG or PNG · Works with Blinkit, Zepto, Instamart & paper bills
+                <div className="text-[11px] text-gray-500">
+                  JPEG or PNG · Works with Blinkit, Zepto, Instamart &amp; paper bills
                 </div>
               </button>
 
@@ -374,22 +379,22 @@ export function BillScanModal() {
                   {bills.map((bill) => (
                     <div
                       key={bill.id}
-                      className="group relative overflow-hidden rounded-xl border border-slate-700 bg-slate-950"
+                      className="group relative overflow-hidden rounded-xl border border-gray-200 bg-[#f5f6f8]"
                     >
                       <img
                         src={bill.previewUrl}
                         alt={bill.file.name}
-                        className="h-24 w-full object-cover opacity-85"
+                        className="h-24 w-full object-cover"
                       />
                       <button
                         type="button"
                         onClick={() => handleRemoveBill(bill.id)}
-                        className="absolute right-1.5 top-1.5 rounded-full bg-slate-950/80 p-1 text-slate-200 hover:bg-rose-600"
+                        className="absolute right-1.5 top-1.5 rounded-full bg-white/90 p-1 text-gray-700 shadow-xs hover:bg-rose-600 hover:text-white"
                         aria-label={`Remove ${bill.file.name}`}
                       >
                         <X className="h-3 w-3" />
                       </button>
-                      <div className="truncate px-2 py-1 text-[10px] text-slate-300">
+                      <div className="truncate px-2 py-1 text-[10px] font-medium text-gray-600">
                         {bill.file.name}
                       </div>
                     </div>
@@ -398,8 +403,8 @@ export function BillScanModal() {
               )}
 
               {/* Duration Pill Selector */}
-              <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-slate-200">
+              <div className="space-y-2">
+                <label className="block text-xs font-semibold text-gray-800">
                   How long does an order like this usually last?
                 </label>
                 <div className="grid grid-cols-3 gap-2">
@@ -410,14 +415,14 @@ export function BillScanModal() {
                         key={opt.days}
                         type="button"
                         onClick={() => setCoversDays(opt.days)}
-                        className={`rounded-xl border px-3 py-2 text-left transition ${
+                        className={`min-h-[52px] rounded-xl border px-3 py-2 text-left transition ${
                           active
-                            ? 'border-emerald-400/70 bg-emerald-950/50 text-emerald-100'
-                            : 'border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-700'
+                            ? 'border-emerald-600 bg-emerald-50/70 text-emerald-900 ring-1 ring-emerald-600/20'
+                            : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300'
                         }`}
                       >
                         <div className="text-xs font-semibold">{opt.label}</div>
-                        <div className="text-[10px] text-slate-400">
+                        <div className="text-[10px] text-gray-500">
                           {opt.sub}
                         </div>
                       </button>
@@ -427,8 +432,8 @@ export function BillScanModal() {
               </div>
 
               {/* Privacy Reassurance */}
-              <div className="flex items-center gap-2 rounded-xl bg-slate-950/60 px-3 py-2 text-[11px] text-slate-400">
-                <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+              <div className="flex items-center gap-2 rounded-xl bg-[#f5f6f8] px-3.5 py-2.5 text-[11px] text-gray-600">
+                <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600" />
                 <span>
                   Names, phone numbers, addresses, taxes, and delivery fees are
                   automatically ignored.
@@ -436,7 +441,7 @@ export function BillScanModal() {
               </div>
 
               {error && (
-                <div className="flex items-start gap-2 rounded-xl bg-rose-950/50 px-3 py-2.5 text-xs text-rose-300">
+                <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                   <span>{error}</span>
                 </div>
@@ -452,17 +457,17 @@ export function BillScanModal() {
                     key={bill.id}
                     src={bill.previewUrl}
                     alt={bill.file.name}
-                    className="h-20 w-16 rounded-lg border border-amber-400/40 object-cover opacity-80"
+                    className="h-20 w-16 rounded-xl border border-amber-200 object-cover shadow-xs"
                   />
                 ))}
               </div>
-              <Loader2 className="h-7 w-7 animate-spin text-emerald-400" />
+              <Loader2 className="h-7 w-7 animate-spin text-emerald-600" />
               <div className="space-y-1">
-                <p className="text-sm font-semibold text-emerald-50">
+                <p className="text-sm font-semibold text-gray-900">
                   {progressText || 'Scanning with Sarvam Vision...'}
                 </p>
-                <p className="text-xs text-slate-400">
-                  Bill OCR takes a few seconds — filtering out packaged items &
+                <p className="text-xs text-gray-500">
+                  Bill OCR takes a few seconds — filtering out packaged items &amp;
                   normalizing weights.
                 </p>
               </div>
@@ -472,22 +477,22 @@ export function BillScanModal() {
           {stage === 'review' && (
             <div className="space-y-4">
               {/* "Aha!" Savings Card */}
-              <div className="rounded-xl border border-emerald-500/30 bg-gradient-to-br from-emerald-950/70 to-slate-950 p-4">
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 tabular-nums">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-300">
+                    <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700">
                       <Sparkles className="h-3.5 w-3.5" />
                       Balcony-Growable Spend Spotted
                     </div>
-                    <div className="mt-1 text-2xl font-bold text-emerald-100">
+                    <div className="mt-1 text-2xl font-bold tracking-tight text-emerald-900">
                       ₹{growableWeeklySpend.toLocaleString('en-IN')}
-                      <span className="text-xs font-normal text-slate-300">
+                      <span className="text-xs font-normal text-emerald-700">
                         {' '}
                         / week (~₹{growableMonthlySpend.toLocaleString('en-IN')}
                         /mo)
                       </span>
                     </div>
-                    <div className="mt-0.5 text-[11px] text-slate-400">
+                    <div className="mt-0.5 text-[11px] text-emerald-700/80">
                       Across {growableItems.length} growable{' '}
                       {growableItems.length === 1 ? 'crop' : 'crops'} from{' '}
                       {bills.length} {bills.length === 1 ? 'bill' : 'bills'}
@@ -497,10 +502,10 @@ export function BillScanModal() {
                   <button
                     type="button"
                     onClick={handleSpeakSummary}
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition ${
+                    className={`inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
                       isSpeaking
-                        ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/40'
-                        : 'bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
+                        ? 'border-amber-300 bg-amber-50 text-amber-800'
+                        : 'border-emerald-200 bg-white text-emerald-700 hover:bg-emerald-50'
                     }`}
                   >
                     <Volume2 className="h-3.5 w-3.5" />
@@ -510,7 +515,7 @@ export function BillScanModal() {
               </div>
 
               {warnings.length > 0 && (
-                <div className="rounded-xl border border-amber-500/25 bg-amber-950/30 p-2.5 text-[11px] text-amber-200 space-y-1">
+                <div className="space-y-1 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-800">
                   {warnings.map((w, idx) => (
                     <div key={idx}>{w}</div>
                   ))}
@@ -520,16 +525,16 @@ export function BillScanModal() {
               {/* Growable Items List */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-semibold text-emerald-200">
+                  <h3 className="text-xs font-semibold text-gray-900">
                     Growable on Your Balcony ({growableItems.length})
                   </h3>
-                  <span className="text-[10px] text-slate-400">
+                  <span className="text-[11px] text-gray-500">
                     Tap values to adjust
                   </span>
                 </div>
 
                 {growableItems.length === 0 ? (
-                  <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs text-slate-400">
+                  <div className="rounded-xl border border-gray-200 bg-[#f5f6f8] p-3.5 text-xs text-gray-600">
                     No balcony-growable greens, herbs, or fruiting veggies were
                     detected on this receipt. Add items manually below or scan a
                     sabzi bill.
@@ -541,18 +546,18 @@ export function BillScanModal() {
                       return (
                         <div
                           key={`${item.cropId}-${idx}`}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2"
+                          className="flex items-center justify-between gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2.5"
                         >
                           <div className="min-w-0 flex-1">
-                            <div className="truncate text-xs font-medium text-slate-100">
+                            <div className="truncate text-xs font-semibold text-gray-900">
                               {item.cropName}
                             </div>
-                            <div className="text-[10px] text-slate-400">
+                            <div className="text-[10px] text-gray-500">
                               {item.frequency.replace(/_/g, ' ')}
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-1.5 tabular-nums">
                             <input
                               type="number"
                               min={0}
@@ -566,12 +571,12 @@ export function BillScanModal() {
                                   ),
                                 })
                               }
-                              className="w-16 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-right text-xs text-slate-100"
+                              className="w-16 rounded-lg border border-gray-200 bg-[#f5f6f8] px-2 py-1.5 text-right text-xs font-medium text-gray-900"
                               aria-label={`${item.cropName} weekly grams`}
                             />
-                            <span className="text-[10px] text-slate-400">g</span>
+                            <span className="text-[10px] text-gray-500">g</span>
 
-                            <span className="ml-1 text-[10px] text-slate-400">
+                            <span className="ml-1 text-[10px] text-gray-500">
                               ₹
                             </span>
                             <input
@@ -587,14 +592,14 @@ export function BillScanModal() {
                                   ),
                                 })
                               }
-                              className="w-16 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-right text-xs text-emerald-300"
+                              className="w-16 rounded-lg border border-gray-200 bg-[#f5f6f8] px-2 py-1.5 text-right text-xs font-semibold text-emerald-700"
                               aria-label={`${item.cropName} weekly spend`}
                             />
 
                             <button
                               type="button"
                               onClick={() => handleRemoveItem(idx)}
-                              className="ml-1 rounded-lg p-1 text-slate-500 hover:bg-slate-800 hover:text-rose-400"
+                              className="ml-1 rounded-lg p-1.5 text-gray-400 hover:bg-rose-50 hover:text-rose-600"
                               aria-label={`Remove ${item.cropName}`}
                             >
                               <Trash2 className="h-3.5 w-3.5" />
@@ -610,7 +615,7 @@ export function BillScanModal() {
               {/* Non-Growable Staples Found */}
               {nonGrowableItems.length > 0 && (
                 <div className="space-y-1.5">
-                  <h3 className="text-xs font-medium text-slate-400">
+                  <h3 className="text-xs font-medium text-gray-500">
                     Other Produce Detected ({nonGrowableItems.length} · Not
                     Hydro-Growable)
                   </h3>
@@ -620,14 +625,14 @@ export function BillScanModal() {
                       return (
                         <span
                           key={`${item.cropName}-${idx}`}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-slate-800 bg-slate-950/70 px-2.5 py-1 text-[11px] text-slate-400"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-[#f5f6f8] px-2.5 py-1 text-[11px] text-gray-600 tabular-nums"
                         >
                           {item.cropName} ({item.weeklyGrams}g · ₹
                           {item.weeklySpendInr ?? 0}/wk)
                           <button
                             type="button"
                             onClick={() => handleRemoveItem(idx)}
-                            className="hover:text-rose-400"
+                            className="text-gray-400 hover:text-rose-600"
                             aria-label={`Remove ${item.cropName}`}
                           >
                             <X className="h-3 w-3" />
@@ -640,15 +645,15 @@ export function BillScanModal() {
               )}
 
               {/* Quick Manual Add */}
-              <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3 space-y-2">
-                <div className="text-[11px] font-medium text-slate-300">
+              <div className="space-y-2 rounded-2xl border border-gray-200 bg-[#f5f6f8] p-3.5">
+                <div className="text-[11px] font-semibold text-gray-700">
                   Missed an item on a blurry bill? Add it quickly:
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <select
                     value={manualCropId}
                     onChange={(e) => setManualCropId(e.target.value)}
-                    className="min-w-[140px] flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100"
+                    className="min-h-[38px] min-w-[140px] flex-1 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-800"
                   >
                     {Object.values(crops).map((c) => (
                       <option key={c.id} value={c.id}>
@@ -663,7 +668,7 @@ export function BillScanModal() {
                     value={manualGrams}
                     onChange={(e) => setManualGrams(e.target.value)}
                     placeholder="g/wk"
-                    className="w-20 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-100"
+                    className="min-h-[38px] w-20 rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-xs text-gray-900 tabular-nums"
                     aria-label="Manual weekly grams"
                   />
                   <input
@@ -673,13 +678,13 @@ export function BillScanModal() {
                     value={manualSpend}
                     onChange={(e) => setManualSpend(e.target.value)}
                     placeholder="₹/wk"
-                    className="w-20 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-emerald-300"
+                    className="min-h-[38px] w-20 rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-xs font-semibold text-emerald-700 tabular-nums"
                     aria-label="Manual weekly spend"
                   />
                   <button
                     type="button"
                     onClick={handleAddManualItem}
-                    className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-emerald-300 hover:bg-slate-700"
+                    className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Add
@@ -691,13 +696,13 @@ export function BillScanModal() {
         </div>
 
         {/* Footer Actions */}
-        <div className="border-t border-slate-800 bg-slate-950/80 px-5 py-3">
+        <div className="pb-safe border-t border-gray-100 bg-white px-5 py-3.5">
           {stage === 'upload' && (
             <button
               type="submit"
               form="bill-upload-form"
               disabled={bills.length === 0}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-40"
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-40"
             >
               <Receipt className="h-4 w-4" />
               Scan {bills.length > 0 ? `${bills.length} ` : ''}
@@ -710,24 +715,24 @@ export function BillScanModal() {
               <button
                 type="button"
                 onClick={handleReset}
-                className="rounded-xl border border-slate-700 px-3 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800"
+                className="min-h-[42px] rounded-xl border border-gray-200 bg-white px-3.5 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50"
               >
                 Rescan
               </button>
               <button
                 type="button"
                 onClick={() => handleApply(true)}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-950/50 px-3 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-900/50"
+                className="flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
               >
                 <Mic className="h-3.5 w-3.5" />
-                Apply & Start Voice Interview
+                Apply &amp; Start Voice Interview
               </button>
               <button
                 type="button"
                 onClick={() => handleApply(false)}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+                className="flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
               >
-                Apply & View ₹ ROI
+                Apply &amp; View ₹ ROI
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
             </div>
