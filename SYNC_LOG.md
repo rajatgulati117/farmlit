@@ -257,3 +257,8 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
 - It appears at once and gets sharper. It stops at 100 passes (40 on touch devices), or after 150 seconds (90 on touch) once there are at least 8. `clean.ts` smooths out the grain that is left.
 - The tracer is only downloaded when someone opens the tab. If a device cannot do it, the tab says so and points to the 3D view.
 - `/api/render/concept` is unchanged; its note is behind "About this plan". On phones the panel is hidden, because the plan's details are right below the view.
+
+[2026-12-27 16:50] [Claude Code] Built: **The 3D view opens in about half the time, and the Front camera shows the whole tower** | Why: the first load took about 5 s on Raj's Mac | Files: `src/components/three/real/surfaces.ts` (new), `public/textures/` (new), `src/components/three/real/{textures,balcony,equipment-parts,RealFarm,photo}.ts*`, `BalconyScene.tsx` | Next/Needs: nothing
+
+- Floor, plaster and plastic textures are now 1 MB of saved files instead of being drawn on every load. They are our own drawings. They load together with the models and the light file.
+- Cloud machine without a graphics chip, production build: 10.6 s before, 5.4 to 5.7 s now. Building the scene fell from 4.8 s to about 0.5 s; the rest is mostly the first drawing.

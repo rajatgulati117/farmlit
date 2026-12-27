@@ -7,9 +7,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BalconyProfile, Obstruction } from '@/types/contracts';
-import { isTouch } from './device';
 import { acParts, once, type Models } from './equipment-parts';
-import { plaster, tiles, wear } from './textures';
+import { surface } from './surfaces';
 
 export type MeasuredObstruction = Obstruction & { heightFt?: { from: number; to: number } };
 export interface BalconyArea { item: MeasuredObstruction; box: THREE.Box3 }
@@ -20,13 +19,13 @@ const PARAPET_FT = 2.7;
 const RAIL_FT = 3.5;
 
 const materials = once(() => {
-  const floor = new THREE.MeshPhysicalMaterial({ ...tiles(isTouch() ? 1024 : 2048, 8), roughness: 1, normalScale: new THREE.Vector2(0.8, 0.8) });
-  const wall = new THREE.MeshPhysicalMaterial({ ...plaster(1024), roughness: 0.92, normalScale: new THREE.Vector2(0.22, 0.22) });
+  const floor = new THREE.MeshPhysicalMaterial({ map: surface('tiles-colour'), normalMap: surface('tiles-normal'), roughnessMap: surface('tiles-roughness'), roughness: 1, normalScale: new THREE.Vector2(0.8, 0.8) });
+  const wall = new THREE.MeshPhysicalMaterial({ map: surface('plaster-colour'), normalMap: surface('plaster-normal'), roughness: 0.92, normalScale: new THREE.Vector2(0.22, 0.22) });
   return {
     floor,
     wall,
     stone: new THREE.MeshPhysicalMaterial({ normalMap: wall.normalMap, normalScale: new THREE.Vector2(0.22, 0.22), color: '#8d8a83', roughness: 0.7 }),
-    skirting: new THREE.MeshPhysicalMaterial({ color: '#84503c', roughness: 0.55, normalMap: wear(256).normalMap }),
+    skirting: new THREE.MeshPhysicalMaterial({ color: '#84503c', roughness: 0.55, normalMap: surface('wear-normal') }),
     steel: new THREE.MeshPhysicalMaterial({ color: '#9a9184', metalness: 1, roughness: 0.34 }),
     frame: new THREE.MeshPhysicalMaterial({ color: '#2b2826', metalness: 0.6, roughness: 0.42 }),
     glass: new THREE.MeshPhysicalMaterial({ color: '#11151a', roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.03 }),

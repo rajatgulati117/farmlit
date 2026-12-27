@@ -6,7 +6,8 @@ import * as THREE from 'three';
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { HydroStructure3D } from '@/types/contracts';
 import type { PlantPart } from './plants';
-import { noise, normalFrom, paint, rng, wear } from './textures';
+import { surface } from './surfaces';
+import { noise, normalFrom, paint, rng } from './textures';
 
 export type ModelName = 'tower' | 'nft_rack' | 'crate' | 'dutch_bucket' | 'ac_unit';
 export type Models = Record<ModelName, THREE.Object3D>;
@@ -25,11 +26,10 @@ export function once<T>(make: () => T): () => T {
 }
 
 const FT_PER_M = 1 / 0.3048;
-const wornMaps = once(() => wear(1024));
 type Finish = 'white' | 'teal' | 'charcoal' | 'brass' | 'copper' | 'steel' | 'rubber' | 'casing';
 const finishes = once((): Record<Finish, THREE.Material> => {
   const plastic = (color: string, roughness: number) =>
-    new THREE.MeshPhysicalMaterial({ ...wornMaps(), color, roughness, normalScale: new THREE.Vector2(0.35, 0.35) });
+    new THREE.MeshPhysicalMaterial({ map: surface('wear-colour'), normalMap: surface('wear-normal'), roughnessMap: surface('wear-roughness'), color, roughness, normalScale: new THREE.Vector2(0.35, 0.35) });
   return {
     white: plastic('#e9e7df', 0.55),
     teal: plastic('#47796f', 0.6),

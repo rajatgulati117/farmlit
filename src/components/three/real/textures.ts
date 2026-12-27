@@ -1,4 +1,4 @@
-/** Every texture in the realistic view is drawn here, so nothing needs a licence. */
+/** Leaf and cocopeat textures, drawn in code. The larger ones are saved files: see surfaces.ts. */
 import * as THREE from 'three';
 
 export function rng(seed: number) {
@@ -61,59 +61,6 @@ export function normalFrom(size: number, height: Float32Array, strength: number)
     const l = 127.5 / Math.hypot(dx, dy, 1);
     return [dx * l + 127.5, dy * l + 127.5, l + 127.5];
   }, false);
-}
-
-/** Terracotta tiles; the texture is `count` tiles across */
-export function tiles(size: number, count: number) {
-  const cell = size / count, r = rng(7);
-  const tone = Array.from({ length: count * count }, () => [0.84 + r() * 0.26, r()]);
-  const cloud = noise(size, 12, 6, 11), fine = noise(size, 256, 3, 12), stain = noise(size, 5, 5, 13);
-  const height = new Float32Array(size * size), grout = new Float32Array(size * size);
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const i = y * size + x, wob = (fine[i] - 0.5) * 2;
-    const e = Math.min(x % cell, cell - (x % cell), y % cell, cell - (y % cell)) + wob;
-    grout[i] = THREE.MathUtils.smoothstep(e, 2.2, 4);
-    height[i] = THREE.MathUtils.smoothstep(e, 1.5, 7) * 0.8 + fine[i] * 0.1 + cloud[i] * 0.35;
-  }
-  const map = paint(size, (x, y, i) => {
-    const [bright, hue] = tone[Math.floor(y / cell) * count + Math.floor(x / cell)];
-    const k = bright * (0.72 + cloud[i] * 0.42 + (fine[i] - 0.5) * 0.18) * (0.86 + 0.28 * THREE.MathUtils.smoothstep(stain[i], 0.3, 0.6));
-    const g = grout[i], d = 0.75 + fine[i] * 0.4;
-    return [
-      k * (166 + hue * 14) * g + 134 * d * (1 - g),
-      k * (96 + hue * 14) * g + 120 * d * (1 - g),
-      k * (68 + hue * 10) * g + 104 * d * (1 - g),
-    ];
-  });
-  const rough = paint(size, (x, y, i) => {
-    const v = 255 * (grout[i] ? 0.36 + cloud[i] * 0.45 : 0.95);
-    return [v, v, v];
-  }, false);
-  return { map, normalMap: normalFrom(size, height, 3), roughnessMap: rough };
-}
-
-export function plaster(size: number) {
-  const lump = noise(size, 40, 5, 21), grain = noise(size, 256, 2, 22), dirt = noise(size, 3, 6, 23);
-  const map = paint(size, (x, y, i) => {
-    const k = 0.9 + dirt[i] * 0.14 + (grain[i] - 0.5) * 0.06;
-    return [k * 233, k * 219, k * 196];
-  });
-  return { map, normalMap: normalFrom(size, lump.map((v, i) => v + grain[i] * 0.35), 5) };
-}
-
-/** Faint streaks, dust and scuffs on plastic; white means clean */
-export function wear(size: number) {
-  const cloud = noise(size, 6, 6, 31), fine = noise(size, 200, 2, 32), col = noise(size, 40, 4, 33);
-  const map = paint(size, (x, y, i) => {
-    const streak = THREE.MathUtils.smoothstep(col[(size >> 1) * size + x], 0.55, 0.8) * THREE.MathUtils.smoothstep(cloud[i], 0.35, 0.7);
-    const k = 1 - streak * 0.07 - THREE.MathUtils.smoothstep(cloud[i], 0.5, 0.75) * 0.08 - (fine[i] - 0.5) * 0.05;
-    return [255 * k, 254 * k, 249 * k - 6 * (1 - k) * 10];
-  });
-  const roughnessMap = paint(size, (x, y, i) => {
-    const v = 255 * (0.55 + cloud[i] * 0.6 + (fine[i] - 0.5) * 0.15);
-    return [v, v, v];
-  }, false);
-  return { map, roughnessMap, normalMap: normalFrom(size, cloud.map((v, i) => v * 0.6 + fine[i] * 0.12), 1.2) };
 }
 
 /** A leaf with a midrib and branching veins. u is across, v is base to tip. */

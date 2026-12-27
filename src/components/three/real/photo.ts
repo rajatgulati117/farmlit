@@ -14,6 +14,7 @@ import { buildFarm } from './farm';
 import { cameraDistance, computeAssemblyBounds, frameBalcony, getSunPosition } from './framing';
 import { lastView } from './last-view';
 import { OUTDOORS_HDR, sunlight } from './light';
+import { loadSurfaces } from './surfaces';
 
 async function loadModels(): Promise<Models> {
   const loader = new GLTFLoader();
@@ -74,7 +75,7 @@ const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() 
 /** Resolves with the finished canvas. Cleans up after itself when the signal aborts. */
 export async function takePhoto({ frame, balcony, plan, crops, sunHourOfDay, onProgress, signal }: PhotoRequest): Promise<HTMLCanvasElement> {
   const touch = isTouch();
-  const [models, sky] = await Promise.all([loadModels(), new RGBELoader().loadAsync(OUTDOORS_HDR)]);
+  const [models, sky] = await Promise.all([loadModels(), new RGBELoader().loadAsync(OUTDOORS_HDR), loadSurfaces()]);
   signal.throwIfAborted();
   sky.mapping = THREE.EquirectangularReflectionMapping;
 

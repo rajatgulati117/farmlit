@@ -89,7 +89,8 @@ function StudioCameraRig({
       targetPos.current.set(dist * 0.48, bounds.height * 0.32, dist * 0.56);
       targetLook.current.set(0, bounds.height * 0.3, 0);
     } else if (cameraPreset === 'eye') {
-      targetPos.current.set(0, lookY + 0.15, dist * 0.95);
+      // Far enough back that a tall tower clears the buttons at the top and bottom
+      targetPos.current.set(0, lookY + 0.15, dist * 1.2);
       targetLook.current.set(0, lookY, 0);
     } else {
       targetPos.current.set(dist * 0.72, lookY + dist * 0.36, dist * 0.78);

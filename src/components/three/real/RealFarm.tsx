@@ -1,17 +1,25 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { use, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
-import { Environment, useGLTF } from '@react-three/drei';
+import { Environment, useEnvironment, useGLTF } from '@react-three/drei';
 import type { InspectedItem } from '@/store/useFarmletStore';
 import type { BalconyProfile, CropSpec, FarmletPlan } from '@/types/contracts';
 import { isTouch } from './device';
 import { MODEL_URLS, type ModelName, type Models } from './equipment-parts';
 import { OUTDOORS_HDR, sunlight } from './light';
+import { loadSurfaces } from './surfaces';
 import { buildFarm, type PlannedUnit } from './farm';
 import { describeCrop, describeObstruction, describeStructure } from '../inspect';
 
+
+// Everything is fetched at once, as soon as this file loads
+if (typeof window !== 'undefined') {
+  loadSurfaces().catch(() => {});
+  useGLTF.preload(Object.values(MODEL_URLS));
+  useEnvironment.preload({ files: OUTDOORS_HDR });
+}
 
 const NAMES = Object.keys(MODEL_URLS) as ModelName[];
 export function useModels(): Models {
@@ -39,6 +47,7 @@ export function RealFarm({ balcony, plan, crops, sunHourOfDay, sunPosition, cent
   onInspect: (item: InspectedItem) => void;
   onReady: () => void;
 }) {
+  use(loadSurfaces());
   const models = useModels();
   const { gl, invalidate } = useThree();
   const touch = useMemo(isTouch, []);
