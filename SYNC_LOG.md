@@ -245,3 +245,8 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
 - The view only redraws when something changes, so it no longer uses the graphics chip while idle.
 - `public/env/outdoors.hdr` is Poly Haven "Forest Slope" (CC0), made smaller. The normal view no longer loads its light from a CDN; X-Ray still does.
 - Known: planning a 20 x 14 ft terrace took about 23 s on a cloud machine and blocks the page meanwhile. That is the planner, not this view.
+
+[2026-12-27 15:55] [Claude Code] Built: **Planning is fast on large terraces again** | Why: a 20 x 14 ft terrace with a large budget took 17 to 30 seconds and froze the page. The fill-the-space change caused it | Files: `src/planner/{layout,plans}.ts`, tests | Next/Needs: see below. No contract change, and the plans are the same as before.
+
+- Time now, in a cloud container: about 40 ms on a typical balcony, and 1 to 2 seconds on a 20 x 14 ft terrace with ₹1 lakh or more. This replaces the figure in the 2026-12-27 11:05 entry.
+- **Proposal for Antigravity (optional):** `useFarmletStore.ts` plans on the page's main thread, so a large terrace still freezes the page for that second. For floors over 100 sq ft, run `generateFarmletPlans` in a Web Worker and show "Planning...". The planner is plain TypeScript with no browser calls, so it can run there as it is. On any size, plan only after typing or dragging stops.
