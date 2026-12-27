@@ -32,11 +32,13 @@ import { GlbSlot, type ModelSlot } from './ModelLoader';
 import { ViewErrorBoundary } from './ViewErrorBoundary';
 import { describeStructure } from './inspect';
 import { isTouch } from './real/device';
+import { FilmEffect } from './real/film';
 import {
   cameraDistance,
   computeAssemblyBounds,
   frameBalcony,
   getSunPosition,
+  insideView,
   type AssemblyBounds,
 } from './real/framing';
 import { rememberView } from './real/last-view';
@@ -63,16 +65,21 @@ const TUBE_COLORS: Record<'supply' | 'return' | 'air', string> = {
 
 function StudioCameraRig({
   bounds,
+  balcony,
   cameraPreset,
   cameraRequestNonce,
-  planId,
+  plan,
 }: {
   bounds: AssemblyBounds;
+  /** Absent in X-Ray, which has no balcony to stand on */
+  balcony?: BalconyProfile;
   cameraPreset: CameraPreset;
   cameraRequestNonce: number;
-  planId: string;
+  plan: FarmletPlan;
 }) {
-  const { camera, invalidate } = useThree();
+  const planId = plan.id;
+  const { invalidate } = useThree();
+  const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
   const aspect = useThree(({ size }) => size.width / size.height);
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const animatingRef = useRef(false);
@@ -81,9 +88,17 @@ function StudioCameraRig({
 
   const targetPos = useRef(new THREE.Vector3(dist * 0.72, lookY + dist * 0.36, dist * 0.78));
   const targetLook = useRef(new THREE.Vector3(0, lookY, 0));
+  const targetFov = useRef(32);
 
   useEffect(() => {
-    if (cameraPreset === 'blueprint') {
+    targetFov.current = 32;
+    if (cameraPreset === 'inside' && balcony) {
+      const view = insideView(balcony, plan, aspect);
+      const { centerX, centerZ } = bounds;
+      targetPos.current.set(...view.position).sub(new THREE.Vector3(centerX, 0, centerZ));
+      targetLook.current.set(...view.target).sub(new THREE.Vector3(centerX, 0, centerZ));
+      targetFov.current = view.fov;
+    } else if (cameraPreset === 'blueprint') {
       targetPos.current.set(0, Math.max(7.5, dist * 1.45), dist * 0.04);
       targetLook.current.set(0, 0.2, 0);
     } else if (cameraPreset === 'plumbing') {
@@ -99,13 +114,14 @@ function StudioCameraRig({
     }
     animatingRef.current = true;
     invalidate();
-  }, [cameraPreset, cameraRequestNonce, planId, dist, lookY, bounds.height, invalidate]);
+  }, [cameraPreset, cameraRequestNonce, plan, dist, lookY, bounds, balcony, aspect, invalidate]);
 
   useFrame((_, delta) => {
     if (!animatingRef.current || !controlsRef.current) return;
     // Frames are drawn on demand, so the first step can follow a long pause
     const step = Math.min(0.25, delta * 5.5);
     camera.position.lerp(targetPos.current, step);
+    camera.fov += (targetFov.current - camera.fov) * step;
     controlsRef.current.target.lerp(targetLook.current, step);
     controlsRef.current.update();
 
@@ -114,10 +130,12 @@ function StudioCameraRig({
       controlsRef.current.target.distanceTo(targetLook.current) < 0.04
     ) {
       camera.position.copy(targetPos.current);
+      camera.fov = targetFov.current;
       controlsRef.current.target.copy(targetLook.current);
       controlsRef.current.update();
       animatingRef.current = false;
     }
+    camera.updateProjectionMatrix();
     invalidate();
   });
 
@@ -141,6 +159,7 @@ function StudioCameraRig({
           planId,
           position: [camera.position.x + centerX, camera.position.y, camera.position.z + centerZ],
           target: [target.x + centerX, target.y, target.z + centerZ],
+          fov: camera.fov,
         });
       }}
     />
@@ -477,6 +496,7 @@ function BalconyCanvas({
   );
   const centre = useMemo(() => ({ x: bounds.centerX, z: bounds.centerZ }), [bounds]);
   const touch = useMemo(isTouch, []);
+  const film = useMemo(() => new FilmEffect(), []);
   const [ready, setReady] = useState(false);
   const markReady = useCallback(() => setReady(true), []);
 
@@ -578,15 +598,16 @@ function BalconyCanvas({
 
         <StudioCameraRig
           bounds={frame}
+          balcony={xrayMode ? undefined : balcony}
           cameraPreset={cameraPreset}
           cameraRequestNonce={cameraRequestNonce}
-          planId={plan.id}
+          plan={plan}
         />
 
         <EffectComposer multisampling={4}>
           <N8AO
-            aoRadius={0.55}
-            intensity={xrayMode ? 1.2 : 2.6}
+            aoRadius={xrayMode ? 0.55 : 1.3}
+            intensity={xrayMode ? 1.2 : 2.2}
             distanceFalloff={xrayMode ? 0.85 : 0.6}
             aoSamples={touch ? 8 : 16}
           />
@@ -595,7 +616,7 @@ function BalconyCanvas({
             mipmapBlur
             intensity={xrayMode ? 0.65 : 0.1}
           />
-          <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
+          {xrayMode ? <ToneMapping mode={ToneMappingMode.ACES_FILMIC} /> : <primitive object={film} />}
         </EffectComposer>
       </Canvas>
       {!ready && !xrayMode && (

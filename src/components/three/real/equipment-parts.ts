@@ -9,14 +9,13 @@ import type { PlantPart } from './plants';
 import { surface } from './surfaces';
 import { noise, normalFrom, paint, rng } from './textures';
 
-export type ModelName = 'tower' | 'nft_rack' | 'crate' | 'dutch_bucket' | 'ac_unit';
+export type ModelName = 'tower' | 'nft_rack' | 'crate' | 'dutch_bucket';
 export type Models = Record<ModelName, THREE.Object3D>;
 export const MODEL_URLS: Record<ModelName, string> = {
   tower: '/models/tower.glb?v=3',
   nft_rack: '/models/nft_rack.glb?v=3',
   crate: '/models/crate.glb?v=3',
   dutch_bucket: '/models/dutch_bucket.glb?v=3',
-  ac_unit: '/models/ac_unit.glb?v=3',
 };
 
 /** Makes a value the first time it is needed, then keeps it */
@@ -26,32 +25,29 @@ export function once<T>(make: () => T): () => T {
 }
 
 const FT_PER_M = 1 / 0.3048;
-type Finish = 'white' | 'teal' | 'charcoal' | 'brass' | 'copper' | 'steel' | 'rubber' | 'casing';
+type Finish = 'white' | 'teal' | 'lid' | 'charcoal' | 'brass' | 'steel' | 'rubber';
 const finishes = once((): Record<Finish, THREE.Material> => {
   const plastic = (color: string, roughness: number) =>
     new THREE.MeshPhysicalMaterial({ map: surface('wear-colour'), normalMap: surface('wear-normal'), roughnessMap: surface('wear-roughness'), color, roughness, normalScale: new THREE.Vector2(0.35, 0.35) });
   return {
-    white: plastic('#e9e7df', 0.55),
-    teal: plastic('#47796f', 0.6),
+    white: plastic('#f1efe7', 0.45),
+    teal: plastic('#7fa897', 0.5),
     charcoal: plastic('#2b2d2e', 0.8),
-    casing: plastic('#e4e1d8', 0.5),
+    lid: plastic('#dedbd0', 0.5),
     brass: new THREE.MeshPhysicalMaterial({ color: '#d2b074', metalness: 0.85, roughness: 0.4 }),
-    copper: new THREE.MeshPhysicalMaterial({ color: '#b87349', metalness: 0.9, roughness: 0.38 }),
     steel: new THREE.MeshPhysicalMaterial({ color: '#5c6163', metalness: 0.55, roughness: 0.45 }),
     rubber: new THREE.MeshPhysicalMaterial({ color: '#17191b', roughness: 0.6 }),
   };
 });
 
 function finishFor(mesh: string): Finish {
-  if (/copper/.test(mesh)) return 'copper';
   // This one mesh holds the rail's tank lid as well as its pipes
   if (/manifold/.test(mesh)) return 'charcoal';
   if (/brass|elbow|bulkhead/.test(mesh)) return 'brass';
   if (/aframe/.test(mesh)) return 'steel';
-  if (/rubber|grille|impeller/.test(mesh)) return 'rubber';
-  if (/ac_/.test(mesh)) return 'casing';
-  if (/lid|end_caps/.test(mesh)) return 'charcoal';
-  if (/drum|cap|sump|dwc_tub/.test(mesh)) return 'teal';
+  if (/lid|shower_cap/.test(mesh)) return 'lid';
+  if (/end_caps/.test(mesh)) return 'charcoal';
+  if (/drum|sump|dwc_tub/.test(mesh)) return 'teal';
   return 'white';
 }
 
@@ -144,8 +140,6 @@ export function unitParts(unit: Pick<HydroStructure3D, 'systemType' | 'podCount'
       return partsOf('crate', '', models, (g) => g);
   }
 }
-
-export const acParts = (models: Models): PlantPart[] => partsOf('ac_unit', '', models, (g) => g);
 
 const cocopeat = once(() => {
   const cloud = noise(256, 24, 4, 70);

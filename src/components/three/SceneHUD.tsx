@@ -17,7 +17,8 @@ import {
 import { evaluateEngineeringRules } from './rules';
 
 const CAMERA_PRESETS: { id: CameraPreset; label: string }[] = [
-  { id: 'iso', label: 'Hero 3/4' },
+  { id: 'inside', label: 'Eye level' },
+  { id: 'iso', label: 'Overview' },
   { id: 'blueprint', label: 'Top-Down' },
   { id: 'plumbing', label: 'Plumbing' },
   { id: 'eye', label: 'Front' },
@@ -204,7 +205,7 @@ export function SceneHUD() {
                 key={preset.id}
                 type="button"
                 onClick={() => setCameraPreset(preset.id)}
-                className={`rounded-full px-3 py-1.5 text-[11px] font-semibold transition ${
+                className={`whitespace-nowrap rounded-full px-2 py-1.5 text-[11px] font-semibold transition sm:px-3 ${
                   active
                     ? 'bg-gray-900 text-white shadow-xs'
                     : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'

@@ -452,40 +452,40 @@ interface Species {
 
 const WAXY = { roughness: 0.2, clearcoat: 0.6 };
 const SPECIES: Record<CropId, Species> = {
-  lettuce: { grow: lettuce, leaf: { dark: '#5f9a24', light: '#a3cc4c', vein: '#dcebad', veins: 7, puff: 1.5, spread: 0.72, midrib: 0.075, seed: 3, roughness: 0.42, relief: 0.9 } },
+  lettuce: { grow: lettuce, leaf: { dark: '#74b02c', light: '#b4dc58', vein: '#dcebad', veins: 7, puff: 1.5, spread: 0.72, midrib: 0.075, seed: 3, roughness: 0.42, relief: 0.9 } },
   palak: {
     grow: (g) => rosette(g, { count: 17, stalk: [4, 9], blade: [7, 12], ratio: 0.32, profile: OVATE, stalkWidth: 0.0085, ruffle: 0.35, cup: 0.25, bend: 0.95, lean: 0.62 }),
-    leaf: { dark: '#25661c', light: '#4b8d2c', vein: '#9cc46c', veins: 6, puff: 1.7, spread: 0.75, midrib: 0.03, seed: 13, roughness: 0.38, relief: 1 }, stem: '#7fae4c',
+    leaf: { dark: '#3a8426', light: '#69ab38', vein: '#9cc46c', veins: 6, puff: 1.7, spread: 0.75, midrib: 0.03, seed: 13, roughness: 0.38, relief: 1 }, stem: '#7fae4c',
   },
   sarson: {
     grow: (g) => rosette(g, { count: 14, stalk: [5, 10], blade: [10, 18], ratio: 0.3, profile: PADDLE, stalkWidth: 0.012, ruffle: 0.9, edge: teeth(9, 0.22), cup: 0.2, bend: 1.05, lean: 0.72 }),
-    leaf: { dark: '#3f7a22', light: '#74a63a', vein: '#cfe3a0', veins: 7, puff: 1.5, spread: 0.8, midrib: 0.05, seed: 17, roughness: 0.5, relief: 1 }, stem: '#a3c46c',
+    leaf: { dark: '#4c8f28', light: '#86b944', vein: '#cfe3a0', veins: 7, puff: 1.5, spread: 0.8, midrib: 0.05, seed: 17, roughness: 0.5, relief: 1 }, stem: '#a3c46c',
   },
   bok_choy: {
     grow: (g) => rosette(g, { count: 13, stalk: [8, 10.5], blade: [7, 11], ratio: 0.42, profile: OVAL, stalkWidth: 0.034, ruffle: 0.2, cup: 0.35, bend: 0.75, lean: 0.9 }),
-    leaf: { dark: '#24601f', light: '#4a8a30', vein: '#d6e6bd', veins: 6, puff: 1.2, spread: 0.7, midrib: 0.06, seed: 19, roughness: 0.34, relief: 0.8 }, stem: '#dfe7c6',
+    leaf: { dark: '#347c28', light: '#62a63c', vein: '#d6e6bd', veins: 6, puff: 1.2, spread: 0.7, midrib: 0.06, seed: 19, roughness: 0.34, relief: 0.8 }, stem: '#dfe7c6',
   },
   chaulai: {
     grow: (g) => leafyStems(g, { count: 6, tall: 25, lean: 0.42, nodes: 6, leaf: [9, 7.5], ratio: 0.32, profile: OVATE, cup: 0.25, bend: 0.85, stalk: 0.45, ruffle: 0.03, thick: 0.013, tone: [1, 1, 1], crown: 5 }),
-    leaf: { dark: '#3a6b22', light: '#5f9434', vein: '#b5707a', veins: 7, puff: 1.3, spread: 0.8, midrib: 0.03, seed: 23, roughness: 0.5, relief: 0.9 }, stem: '#a34a5a',
+    leaf: { dark: '#48822a', light: '#74aa3e', vein: '#b5707a', veins: 7, puff: 1.3, spread: 0.8, midrib: 0.03, seed: 23, roughness: 0.5, relief: 0.9 }, stem: '#a34a5a',
   },
-  dhaniya: { grow: dhaniya, leaf: { dark: '#2f7a1f', light: '#5fa636', vein: '#a8cf77', veins: 5, puff: 0.8, spread: 0.6, midrib: 0.012, seed: 5, roughness: 0.5, relief: 0.5 }, stem: '#7fae4c' },
-  methi: { grow: methi, leaf: { dark: '#4a8426', light: '#7fae3e', vein: '#bcd58a', veins: 6, puff: 0.6, spread: 0.9, midrib: 0.025, seed: 27, roughness: 0.55, relief: 0.5 }, stem: '#94b860' },
+  dhaniya: { grow: dhaniya, leaf: { dark: '#439029', light: '#78bb40', vein: '#a8cf77', veins: 5, puff: 0.8, spread: 0.6, midrib: 0.012, seed: 5, roughness: 0.5, relief: 0.5 }, stem: '#7fae4c' },
+  methi: { grow: methi, leaf: { dark: '#58962c', light: '#93c048', vein: '#bcd58a', veins: 6, puff: 0.6, spread: 0.9, midrib: 0.025, seed: 27, roughness: 0.55, relief: 0.5 }, stem: '#94b860' },
   pudina: {
     grow: (g) => leafyStems(g, { count: 13, tall: 19, lean: 0.75, nodes: 5, leaf: [5.2, 4.2], ratio: 0.34, profile: OVATE, edge: teeth(8, 0.2), cup: 0.3, bend: 0.7, stalk: 0.08, ruffle: 0.03, thick: 0.007, tone: [1, 1, 1] }),
-    leaf: { dark: '#2f7d32', light: '#5aa744', vein: '#a5cf86', veins: 7, puff: 2.2, spread: 0.85, midrib: 0.025, seed: 29, roughness: 0.55, relief: 1.2 }, stem: '#7a7a48',
+    leaf: { dark: '#3f933a', light: '#6fb94c', vein: '#a5cf86', veins: 7, puff: 2.2, spread: 0.85, midrib: 0.025, seed: 29, roughness: 0.55, relief: 1.2 }, stem: '#7a7a48',
   },
   basil: {
     grow: (g) => leafyStems(g, { count: 7, tall: 22, lean: 0.55, nodes: 5, leaf: [8, 6], ratio: 0.33, profile: OVATE, cup: 0.75, bend: 1.05, stalk: 0.22, ruffle: 0.02, thick: 0.009, tone: [1, 1, 1], crown: 5 }),
-    leaf: { dark: '#3d8526', light: '#72b03a', vein: '#a9cf74', veins: 6, puff: 1.8, spread: 0.8, midrib: 0.022, seed: 31, roughness: 0.28, relief: 1 }, stem: '#86ad52',
+    leaf: { dark: '#4b982c', light: '#85c244', vein: '#a9cf74', veins: 6, puff: 1.8, spread: 0.8, midrib: 0.022, seed: 31, roughness: 0.28, relief: 1 }, stem: '#86ad52',
   },
   spring_onion: { grow: springOnion, fruit: { roughness: 0.45, clearcoat: 0 } },
-  cherry_tomato: { grow: cherryTomato, leaf: { dark: '#2c5f1c', light: '#558a30', vein: '#93b765', veins: 8, puff: 1.3, spread: 0.85, midrib: 0.022, seed: 9, roughness: 0.55, relief: 0.9 }, stem: '#5d7f37', fruit: WAXY, cane: 125 },
-  green_chilli: { grow: greenChilli, leaf: { dark: '#2a661f', light: '#4d8d30', vein: '#94bb66', veins: 6, puff: 1, spread: 0.8, midrib: 0.03, seed: 33, roughness: 0.4, relief: 0.8 }, stem: '#5f8a3a', fruit: WAXY, cane: 50 },
-  capsicum: { grow: capsicum, leaf: { dark: '#265c1d', light: '#47842e', vein: '#94bb66', veins: 6, puff: 1.2, spread: 0.8, midrib: 0.028, seed: 35, roughness: 0.38, relief: 0.8 }, stem: '#5f8a3a', fruit: { roughness: 0.16, clearcoat: 0.9 }, cane: 58 },
+  cherry_tomato: { grow: cherryTomato, leaf: { dark: '#3b7a26', light: '#69a23a', vein: '#93b765', veins: 8, puff: 1.3, spread: 0.85, midrib: 0.022, seed: 9, roughness: 0.55, relief: 0.9 }, stem: '#5d7f37', fruit: WAXY, cane: 125 },
+  green_chilli: { grow: greenChilli, leaf: { dark: '#387f28', light: '#61a53a', vein: '#94bb66', veins: 6, puff: 1, spread: 0.8, midrib: 0.03, seed: 33, roughness: 0.4, relief: 0.8 }, stem: '#5f8a3a', fruit: WAXY, cane: 50 },
+  capsicum: { grow: capsicum, leaf: { dark: '#347526', light: '#5b9c38', vein: '#94bb66', veins: 6, puff: 1.2, spread: 0.8, midrib: 0.028, seed: 35, roughness: 0.38, relief: 0.8 }, stem: '#5f8a3a', fruit: { roughness: 0.16, clearcoat: 0.9 }, cane: 58 },
   brinjal: { grow: brinjal, leaf: { dark: '#44703a', light: '#6d9450', vein: '#a99bb0', veins: 6, puff: 1.3, spread: 0.85, midrib: 0.03, seed: 37, roughness: 0.68, relief: 1 }, stem: '#5a4a5c', fruit: { roughness: 0.12, clearcoat: 1 }, cane: 58 },
   cucumber: { grow: cucumber, leaf: { dark: '#38702a', light: '#639639', vein: '#a9c77a', veins: 6, puff: 1.6, spread: 0.95, midrib: 0.02, seed: 39, roughness: 0.6, relief: 1.1 }, stem: '#7a9c4a', fruit: { roughness: 0.38, clearcoat: 0.2 }, cane: 125 },
-  strawberry: { grow: strawberry, leaf: { dark: '#2f6a25', light: '#548f34', vein: '#9cc170', veins: 9, puff: 1.8, spread: 0.75, midrib: 0.025, seed: 43, roughness: 0.5, relief: 1.1 }, stem: '#94a860', fruit: { roughness: 0.25, clearcoat: 0.5 } },
+  strawberry: { grow: strawberry, leaf: { dark: '#3f832e', light: '#68a83e', vein: '#9cc170', veins: 9, puff: 1.8, spread: 0.75, midrib: 0.025, seed: 43, roughness: 0.5, relief: 1.1 }, stem: '#94a860', fruit: { roughness: 0.25, clearcoat: 0.5 } },
 };
 export const caneHeightFt = (crop: CropId): number => (SPECIES[crop].cane ?? 0) * CM;
 export const isGrowable = (crop: string): crop is CropId => crop in SPECIES;
@@ -500,7 +500,7 @@ function leafMaterial(look: NonNullable<Species['leaf']>): THREE.Material {
     shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>
 void RE_Direct_Leaf(const in IncidentLight l, const in vec3 p, const in vec3 n, const in vec3 v, const in vec3 cn, const in PhysicalMaterial mat, inout ReflectedLight r) {
   RE_Direct_Physical(l, p, n, v, cn, mat, r);
-  r.directDiffuse += saturate(dot(-n, l.direction)) * l.color * BRDF_Lambert(mat.diffuseColor) * vec3(1.0, 1.15, 0.35) * 0.75;
+  r.directDiffuse += saturate(dot(-n, l.direction)) * l.color * BRDF_Lambert(mat.diffuseColor) * vec3(1.0, 1.1, 0.35);
 }
 #undef RE_Direct
 #define RE_Direct RE_Direct_Leaf`);
@@ -524,7 +524,7 @@ function materialsFor(crop: CropId) {
   return found;
 }
 
-export const VARIANTS = 3;
+export const VARIANTS = 4;
 const grown = new Map<string, PlantPart[]>();
 /** The meshes of one plant. The same crop, variant and detail always return the same objects, so they can be instanced. */
 export function growPlant(crop: CropId, variant: number, detail: number): PlantPart[] {

@@ -34,15 +34,8 @@ export function createCleaner(renderer: THREE.WebGLRenderer, scene: THREE.Scene,
     void main() {
       vec4 s = texture2D(shape, vUv);
       vec3 here = texture2D(map, vUv).rgb;
-      if (s.w < 0.01) {
-        // The view outside is out of focus anyway
-        vec3 sky = vec3(0.0); float n = 0.0;
-        for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
-          vec2 q = vUv + vec2(x, y) * step / size;
-          if (texture2D(shape, q).w < 0.01) { sky += texture2D(map, q).rgb; n += 1.0; }
-        }
-        gl_FragColor = vec4(sky / max(n, 1.0), 1.0); return;
-      }
+      // The view outside has no grain
+      if (s.w < 0.01) { gl_FragColor = vec4(here, 1.0); return; }
       // Compare against a small average, since a single pixel is too grainy to trust
       vec3 near = vec3(0.0); float nw = 0.0;
       for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {

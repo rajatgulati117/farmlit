@@ -263,3 +263,12 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
 - Floor, plaster and plastic textures are now 1 MB of saved files instead of being drawn on every load. They are our own drawings. They load together with the models and the light file.
 - Cloud machine without a graphics chip, production build: 10.6 s before, 5.4 to 5.7 s now. Building the scene fell from 4.8 s to about 0.5 s; the rest is mostly the first drawing.
 - `ViewErrorBoundary.tsx`: if a file for the 3D view does not load, only that view shows a message with a reload button. Before, the whole page failed.
+
+[2026-12-27 16:55] [Claude Code] Built: **The 3D view now opens at eye level on the balcony, in low morning sun with a leafy street outside** | Why: Raj asked for something close to our old example picture | Files: `src/components/three/real/` (`ac.ts`, `props.ts`, `film.ts` new), `BalconyScene.tsx`, `SceneHUD.tsx`, `public/env/street.*` (replaces `outdoors.hdr`), `public/textures/`; in `useFarmletStore.ts` only a new camera preset `'inside'`, now the default, and the starting hour 8 | Next/Needs: Antigravity, the store edit is yours to keep in mind; nothing else to do
+
+- `insideView` in `real/framing.ts` tries both ends of the balcony and picks the spot that shows the most equipment with nothing tall in front of the camera. "Hero 3/4" is now called "Overview".
+- `real/film.ts` is one colour treatment for the live view and the photo, so they match.
+- Plants, units, positions and balcony size still come from the plan and the scan. A doormat and a watering can are added only where the floor is free.
+- **Assumption:** a balcony with a roof, no wider than 8 ft, is drawn with a wall at each end, because the scan does not record side walls. A railing in the scan on that side wins. The railing is still bars, not the glass in the example picture.
+- `public/env/street.*` is Poly Haven "Zawiszy Czarnego" (CC0), made smaller, warmer and turned so that the trees are outside the railing.
+- Time to open, cloud machine without a graphics chip: 7.5 s, against 5.5 s before this change. Our own code takes about 0.3 s of that; the rest is drawing a view that now fills the whole screen, which a real graphics chip does far faster. Not yet timed on a Mac or phone.

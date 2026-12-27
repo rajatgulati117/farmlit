@@ -3,12 +3,12 @@
 import React, { use, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
-import { Environment, useEnvironment, useGLTF } from '@react-three/drei';
+import { Environment, useEnvironment, useGLTF, useTexture } from '@react-three/drei';
 import type { InspectedItem } from '@/store/useFarmletStore';
 import type { BalconyProfile, CropSpec, FarmletPlan } from '@/types/contracts';
 import { isTouch } from './device';
 import { MODEL_URLS, type ModelName, type Models } from './equipment-parts';
-import { OUTDOORS_HDR, sunlight } from './light';
+import { LIGHTING, OUTDOORS_HDR, OUTDOORS_VIEW, sunlight } from './light';
 import { loadSurfaces } from './surfaces';
 import { buildFarm, type PlannedUnit } from './farm';
 import { describeCrop, describeObstruction, describeStructure } from '../inspect';
@@ -19,6 +19,7 @@ if (typeof window !== 'undefined') {
   loadSurfaces().catch(() => {});
   useGLTF.preload(Object.values(MODEL_URLS));
   useEnvironment.preload({ files: OUTDOORS_HDR });
+  useTexture.preload(OUTDOORS_VIEW);
 }
 
 const NAMES = Object.keys(MODEL_URLS) as ModelName[];
@@ -50,6 +51,12 @@ export function RealFarm({ balcony, plan, crops, sunHourOfDay, sunPosition, cent
   use(loadSurfaces());
   const models = useModels();
   const { gl, invalidate } = useThree();
+  const view = useTexture(OUTDOORS_VIEW);
+  useEffect(() => {
+    view.mapping = THREE.EquirectangularReflectionMapping;
+    view.colorSpace = THREE.SRGBColorSpace;
+    view.needsUpdate = true;
+  }, [view]);
   const touch = useMemo(isTouch, []);
   const farm = useMemo(() => buildFarm(balcony, plan, models, touch ? 350_000 : 900_000), [balcony, plan, models, touch]);
   useEffect(() => () => farm.dispose(), [farm]);
@@ -65,7 +72,7 @@ export function RealFarm({ balcony, plan, crops, sunHourOfDay, sunPosition, cent
   useEffect(() => {
     const { shadowMap, toneMappingExposure } = gl;
     shadowMap.autoUpdate = false;
-    gl.toneMappingExposure = 0.8;
+    gl.toneMappingExposure = LIGHTING.exposure;
     return () => { shadowMap.autoUpdate = true; gl.toneMappingExposure = toneMappingExposure; };
   }, [gl]);
   useEffect(() => {
@@ -81,11 +88,15 @@ export function RealFarm({ balcony, plan, crops, sunHourOfDay, sunPosition, cent
   }, [farm, sunPosition, middle, reach, gl, invalidate]);
 
   const eye = useMemo(() => new THREE.Vector3(), []);
-  useFrame(({ camera }) => { farm.cutAway(eye.set(camera.position.x + centre.x, camera.position.y, camera.position.z + centre.z)); }, -1);
+  useFrame(({ camera }) => {
+    // What is hidden must not leave its shadow behind
+    if (farm.cutAway(eye.set(camera.position.x + centre.x, camera.position.y, camera.position.z + centre.z))) gl.shadowMap.needsUpdate = true;
+  }, -1);
 
   return (
     <>
-      <Environment files={OUTDOORS_HDR} background backgroundBlurriness={0.06} environmentIntensity={1.15} />
+      <primitive attach="background" object={view} />
+      <Environment files={OUTDOORS_HDR} environmentIntensity={LIGHTING.sky} backgroundIntensity={LIGHTING.view} />
       <directionalLight
         ref={sun}
         color={colour}

@@ -7,7 +7,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BalconyProfile, Obstruction } from '@/types/contracts';
-import { acParts, once, type Models } from './equipment-parts';
+import { AC_FT, acParts } from './ac';
+import { once } from './equipment-parts';
+import { rng } from './textures';
 import { surface } from './surfaces';
 
 export type MeasuredObstruction = Obstruction & { heightFt?: { from: number; to: number } };
@@ -19,16 +21,20 @@ const PARAPET_FT = 2.7;
 const RAIL_FT = 3.5;
 
 const materials = once(() => {
-  const floor = new THREE.MeshPhysicalMaterial({ map: surface('tiles-colour'), normalMap: surface('tiles-normal'), roughnessMap: surface('tiles-roughness'), roughness: 1, normalScale: new THREE.Vector2(0.8, 0.8) });
-  const wall = new THREE.MeshPhysicalMaterial({ map: surface('plaster-colour'), normalMap: surface('plaster-normal'), roughness: 0.92, normalScale: new THREE.Vector2(0.22, 0.22) });
+  const floor = new THREE.MeshPhysicalMaterial({ color: '#c8e2ec', map: surface('tiles-colour'), normalMap: surface('tiles-normal'), roughnessMap: surface('tiles-roughness'), roughness: 1, normalScale: new THREE.Vector2(0.55, 0.55) });
+  const wall = new THREE.MeshPhysicalMaterial({ color: '#f4f6fb', map: surface('plaster-colour'), normalMap: surface('plaster-normal'), roughness: 0.94, normalScale: new THREE.Vector2(0.07, 0.07) });
   return {
     floor,
     wall,
-    stone: new THREE.MeshPhysicalMaterial({ normalMap: wall.normalMap, normalScale: new THREE.Vector2(0.22, 0.22), color: '#8d8a83', roughness: 0.7 }),
-    skirting: new THREE.MeshPhysicalMaterial({ color: '#84503c', roughness: 0.55, normalMap: surface('wear-normal') }),
-    steel: new THREE.MeshPhysicalMaterial({ color: '#9a9184', metalness: 1, roughness: 0.34 }),
+    stone: new THREE.MeshPhysicalMaterial({ normalMap: wall.normalMap, normalScale: new THREE.Vector2(0.22, 0.22), color: '#cfc8bb', roughness: 0.75 }),
+    skirting: new THREE.MeshPhysicalMaterial({ color: '#9a5d44', roughness: 0.5, normalMap: surface('wear-normal') }),
+    steel: new THREE.MeshPhysicalMaterial({ color: '#8d8a84', metalness: 0.55, roughness: 0.42 }),
     frame: new THREE.MeshPhysicalMaterial({ color: '#2b2826', metalness: 0.6, roughness: 0.42 }),
-    glass: new THREE.MeshPhysicalMaterial({ color: '#11151a', roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.03 }),
+    glass: new THREE.MeshPhysicalMaterial({ color: '#59615e', roughness: 0.03, metalness: 0.35, transparent: true, opacity: 0.38, depthWrite: false }),
+    curtain: new THREE.MeshPhysicalMaterial({ color: '#efe6d6', roughness: 0.95, side: THREE.DoubleSide }),
+    room: new THREE.MeshPhysicalMaterial({ color: '#8b7d6c', roughness: 0.95, side: THREE.BackSide }),
+    facade: new THREE.MeshPhysicalMaterial({ color: '#b9ad9c', roughness: 0.95, normalMap: wall.normalMap, normalScale: new THREE.Vector2(0.15, 0.15) }),
+    shade: new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }),
     unknown: new THREE.MeshPhysicalMaterial({ color: '#b9ad9a', roughness: 0.8 }),
   };
 });
@@ -44,8 +50,19 @@ function box(x0: number, x1: number, y0: number, y1: number, z0: number, z1: num
   return g;
 }
 
-type Side = 'house' | 'left' | 'right' | 'front';
-interface Opening { from: number; to: number }
+/** A curtain gathered to one side, hanging just behind the glass */
+function curtain(x0: number, x1: number, z: number, seed: number) {
+  const g = new THREE.PlaneGeometry(x1 - x0, DOOR_FT - 0.35, 90, 6).translate((x0 + x1) / 2, (DOOR_FT - 0.35) / 2 + 0.15, z), p = g.attributes.position, r = rng(seed), phase = r() * 6;
+  for (let i = 0; i < p.count; i++) {
+    const s = (p.getX(i) - x0) * 17 + phase, fall = 1 - p.getY(i) / DOOR_FT;
+    p.setZ(i, z + (Math.sin(s) + 0.35 * Math.sin(s * 2.3 + 1)) * (0.045 + fall * 0.03));
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+type Side = 'house' | 'left' | 'right' | 'front' | 'roof';
+export interface Opening { from: number; to: number }
 
 export interface BuiltBalcony {
   group: THREE.Group;
@@ -53,16 +70,18 @@ export interface BuiltBalcony {
   areas: BalconyArea[];
   /** Hides whatever stands between the camera and the plants, like a cutaway drawing */
   cutAway: (camera: THREE.Vector3) => boolean;
+  /** Openings in the house wall, in feet along it */
+  doors: Opening[];
   dispose: () => void;
 }
 
-export function buildBalcony(balcony: BalconyProfile, models: Models): BuiltBalcony {
+export function buildBalcony(balcony: BalconyProfile): BuiltBalcony {
   const { length: L, width: W } = balcony.dimensionsFt;
   const H = THREE.MathUtils.clamp(balcony.dimensionsFt.height, 7.6, 10);
   const m = materials();
   const group = new THREE.Group();
   const owned: THREE.BufferGeometry[] = [];
-  const sides = Object.fromEntries((['house', 'left', 'right', 'front'] as Side[]).map((name) => [name, new THREE.Group()])) as Record<Side, THREE.Group>;
+  const sides = Object.fromEntries((['house', 'left', 'right', 'front', 'roof'] as Side[]).map((name) => [name, new THREE.Group()])) as Record<Side, THREE.Group>;
   group.add(...Object.values(sides));
   const add = (list: THREE.BufferGeometry[], material: THREE.Material, to: THREE.Object3D = group, castShadow = true) => {
     if (!list.length) return;
@@ -89,7 +108,7 @@ export function buildBalcony(balcony: BalconyProfile, models: Models): BuiltBalc
 
   /** Builds along x; side walls are turned into place */
   const wallWithDoors = (from: number, to: number, openings: Opening[], place: (g: THREE.BufferGeometry) => THREE.BufferGeometry, side: THREE.Group) => {
-    const plasterwork: THREE.BufferGeometry[] = [], skirting: THREE.BufferGeometry[] = [], frames: THREE.BufferGeometry[] = [], glass: THREE.BufferGeometry[] = [];
+    const plasterwork: THREE.BufferGeometry[] = [], skirting: THREE.BufferGeometry[] = [], frames: THREE.BufferGeometry[] = [], glass: THREE.BufferGeometry[] = [], curtains: THREE.BufferGeometry[] = [], rooms: THREE.BufferGeometry[] = [];
     let at = from;
     for (const { from: a, to: b } of [...openings].sort((p, q) => p.from - q.from)) {
       if (a > at) { plasterwork.push(box(at, a, 0, H, -WALL_FT, 0)); skirting.push(box(at, a, 0, 0.32, 0, 0.035)); }
@@ -102,14 +121,24 @@ export function buildBalcony(balcony: BalconyProfile, models: Models): BuiltBalc
           box(x + 0.3, x + wide - 0.3, 0.08, 0.34, back - 0.06, back), box(x + 0.3, x + wide - 0.3, DOOR_FT - 0.36, DOOR_FT - 0.16, back - 0.06, back));
         glass.push(box(x + 0.2, x + wide - 0.2, 0.2, DOOR_FT - 0.2, back - 0.04, back - 0.03));
       }
+      const cloth = Math.min(1.5, (b - a) * 0.38);
+      curtains.push(curtain(a + 0.15, a + 0.15 + cloth, -0.75, a * 10 + 3));
+      rooms.push(box(a - 0.6, b + 0.6, -0.01, DOOR_FT + 0.4, -6, -WALL_FT - 0.01));
       at = b;
     }
     if (to > at) { plasterwork.push(box(at, to, 0, H, -WALL_FT, 0)); skirting.push(box(at, to, 0, 0.32, 0, 0.035)); }
-    for (const [list, material] of [[plasterwork, m.wall], [skirting, m.skirting], [frames, m.frame], [glass, m.glass]] as const) add(list.map(place), material, side, false);
+    for (const [list, material] of [[plasterwork, m.wall], [skirting, m.skirting], [frames, m.frame], [glass, m.glass], [curtains, m.curtain], [rooms, m.room]] as const) add(list.map(place), material, side, false);
   };
+
+  const railedAt = (name: 'left' | 'right') => balcony.obstructions.some(({ type, bounds: b }) => (type === 'railing' || type === 'grill') && b.depth * W > W * 0.5 && (name === 'left' ? b.x < 0.1 : b.x + b.width > 0.9) && b.width < 0.5);
 
   // --- walls, side walls and railing ---------------------------------------
   wallWithDoors(-WALL_FT, L + WALL_FT, doors.house, (g) => g, sides.house);
+  // The building carries on around the balcony
+  const FACADE_FT = 40, facade = [box(-FACADE_FT, L + FACADE_FT, H, H + 14, -WALL_FT, 0), box(-FACADE_FT, L + FACADE_FT, -16, 0, -WALL_FT, 0)];
+  if (!doors.left.length) facade.push(box(-FACADE_FT, -WALL_FT, 0, H, -WALL_FT, 0));
+  if (!doors.right.length) facade.push(box(L + WALL_FT, L + FACADE_FT, 0, H, -WALL_FT, 0));
+  add(facade, m.facade, sides.house, false);
   for (const [name, x, turn] of [['left', 0, Math.PI / 2], ['right', L, -Math.PI / 2]] as const) {
     if (doors[name].length) {
       // Turned +90 degrees, x runs from the railing back to the house
@@ -117,7 +146,15 @@ export function buildBalcony(balcony: BalconyProfile, models: Models): BuiltBalc
       wallWithDoors(0, W, openings, (g) => g.rotateY(turn).translate(x, 0, name === 'left' ? W : 0), sides[name]);
       continue;
     }
-    const [a, b] = name === 'left' ? [-WALL_FT, 0] : [L, L + WALL_FT], middle = (a + b) / 2, inner = name === 'left' ? 0 : L;
+    const [a, b] = name === 'left' ? [-WALL_FT, 0] : [L, L + WALL_FT];
+    if (balcony.hasOverhang && Math.min(L, W) <= 8 && !railedAt(name)) {
+      // A roofed flat balcony normally ends in walls. A railing in the scan wins.
+      add([box(a, b, 0, H, -WALL_FT, W + WALL_FT)], m.wall, sides[name], false);
+      const near = name === 'left' ? 0 : L - 0.035;
+      add([box(near, near + 0.035, 0, 0.32, 0, W)], m.skirting, sides[name], false);
+      continue;
+    }
+    const middle = (a + b) / 2, inner = name === 'left' ? 0 : L;
     add([box(a, b, 0, PARAPET_FT, 0, W + WALL_FT)], m.wall, sides[name], false);
     add([box(a - 0.07, b + 0.07, PARAPET_FT, PARAPET_FT + 0.1, 0, W + WALL_FT)], m.stone, sides[name], false);
     add([box(Math.min(inner, inner + (name === 'left' ? 0.035 : -0.035)), Math.max(inner, inner + (name === 'left' ? 0.035 : -0.035)), 0, 0.32, 0, W)], m.skirting, sides[name], false);
@@ -132,7 +169,17 @@ export function buildBalcony(balcony: BalconyProfile, models: Models): BuiltBalc
     ...Array.from({ length: bars + 1 }, (_, i) => new THREE.CylinderGeometry(0.022, 0.022, RAIL_FT - 0.3, 8).translate((i / bars) * L, 0.3 + (RAIL_FT - 0.3) / 2, W + WALL_FT / 2)),
     new THREE.CylinderGeometry(0.075, 0.075, L + WALL_FT, 16).rotateZ(Math.PI / 2).translate(L / 2, RAIL_FT, W + WALL_FT / 2),
     new THREE.CylinderGeometry(0.035, 0.035, L, 10).rotateZ(Math.PI / 2).translate(L / 2, 0.55, W + WALL_FT / 2),
-  ], m.steel, sides.front, false);
+  ], m.steel, sides.front);
+
+  if (balcony.hasOverhang) {
+    add([box(-WALL_FT, L + WALL_FT, H, H + 0.4, -WALL_FT, W + WALL_FT)], m.wall, sides.roof, false);
+    // The roof shades the balcony even while it is hidden to look in from above
+    const shade = new THREE.Mesh(new THREE.BoxGeometry(L + 1, 0.3, W + WALL_FT * 2).translate(L / 2, H + 0.2, W / 2), m.shade);
+    shade.castShadow = true;
+    shade.userData.shadowOnly = true;
+    owned.push(shade.geometry);
+    group.add(shade);
+  }
 
   // --- floor, with a low kerb under the railing ----------------------------
   add([new THREE.PlaneGeometry(L, W).rotateX(-Math.PI / 2).translate(L / 2, 0, W / 2)].map((g) => {
@@ -160,17 +207,15 @@ export function buildBalcony(balcony: BalconyProfile, models: Models): BuiltBalc
     const span = (from: number, to: number): [number, number] => [h?.from ?? from, Math.max(h?.to ?? to, (h?.from ?? from) + 0.1)];
     if (item.type === 'ac_unit') {
       // Keeps its own shape, so a rough scan box never squashes it
-      const size = THREE.MathUtils.clamp(Math.max(w / 2.52, d / 1.04 < 0.6 ? d / 1.04 : 0), 0.72, 1), from = h?.from ?? 0;
+      const size = THREE.MathUtils.clamp(w / AC_FT.width, 0.72, 1), from = h?.from ?? 0, half = (AC_FT.width / 2) * size;
       const unit = new THREE.Group();
-      for (const { geometry, material } of acParts(models)) {
+      for (const { geometry, material } of acParts()) {
         const mesh = new THREE.Mesh(geometry, material);
         mesh.castShadow = mesh.receiveShadow = true;
         unit.add(mesh);
       }
       unit.scale.setScalar(size);
-      unit.position.set(THREE.MathUtils.clamp((x0 + x1) / 2, 1.27 * size, Math.max(1.27 * size, L - 1.27 * size)), from, Math.max((z0 + z1) / 2, 0.54 * size));
-      // The model blows towards -z; the planner keeps the railing side clear
-      unit.rotation.y = Math.PI;
+      unit.position.set(THREE.MathUtils.clamp((x0 + x1) / 2, half, Math.max(half, L - half)), from, Math.max((z0 + z1) / 2, 0.6 * size));
       group.add(unit);
       if (from > 1) {
         const holder = [-0.8, 0.8].map((x) => box(unit.position.x + x * size - 0.05, unit.position.x + x * size + 0.05, from - 0.1, from, 0, unit.position.z + 0.5 * size));
@@ -195,11 +240,13 @@ export function buildBalcony(balcony: BalconyProfile, models: Models): BuiltBalc
     show(sides.left, x > 0);
     show(sides.right, x < L);
     show(sides.front, z < W);
+    // Seen from inside only; from above it would hide everything
+    show(sides.roof, y < H - 1.5 && z < W + 1 && x > -7 && x < L + 7);
     for (const t of tall) {
       const inFront = (x - L / 2) * (t.x - L / 2) + (z - W / 2) * (t.z - W / 2) > 0.2 * Math.hypot(x - L / 2, z - W / 2) * Math.hypot(L, W) * 0.5;
       show(t.mesh, t.overhead ? y < H && !inFront : !inFront);
     }
     return changed;
   };
-  return { group, areas, cutAway, dispose: () => owned.forEach((g) => g.dispose()) };
+  return { group, areas, doors: doors.house, cutAway, dispose: () => owned.forEach((g) => g.dispose()) };
 }

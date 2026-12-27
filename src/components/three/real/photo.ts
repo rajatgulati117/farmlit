@@ -9,11 +9,12 @@ import { WebGLPathTracer } from 'three-gpu-pathtracer';
 import type { BalconyProfile, CropSpec, FarmletPlan } from '@/types/contracts';
 import { createCleaner } from './clean';
 import { isTouch } from './device';
+import { loadFilm } from './film';
 import { MODEL_URLS, type ModelName, type Models } from './equipment-parts';
 import { buildFarm } from './farm';
-import { cameraDistance, computeAssemblyBounds, frameBalcony, getSunPosition } from './framing';
+import { getSunPosition, insideView } from './framing';
 import { lastView } from './last-view';
-import { OUTDOORS_HDR, sunlight } from './light';
+import { LIGHTING, OUTDOORS_HDR, OUTDOORS_VIEW, sunlight } from './light';
 import { loadSurfaces } from './surfaces';
 
 async function loadModels(): Promise<Models> {
@@ -44,7 +45,7 @@ function flatten(source: THREE.Object3D): THREE.Group {
   const out = new THREE.Group(), matrix = new THREE.Matrix4();
   source.updateMatrixWorld(true);
   source.traverseVisible((o) => {
-    if (!(o instanceof THREE.Mesh)) return;
+    if (!(o instanceof THREE.Mesh) || o.userData.shadowOnly) return;
     const copies = o instanceof THREE.InstancedMesh ? o.count : 1;
     for (let i = 0; i < copies; i++) {
       const mesh = new THREE.Mesh(shellOf(o.geometry), o.material);
@@ -75,43 +76,40 @@ const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() 
 /** Resolves with the finished canvas. Cleans up after itself when the signal aborts. */
 export async function takePhoto({ frame, balcony, plan, crops, sunHourOfDay, onProgress, signal }: PhotoRequest): Promise<HTMLCanvasElement> {
   const touch = isTouch();
-  const [models, sky] = await Promise.all([loadModels(), new RGBELoader().loadAsync(OUTDOORS_HDR), loadSurfaces()]);
+  const [models, sky, street] = await Promise.all([loadModels(), new RGBELoader().loadAsync(OUTDOORS_HDR), new THREE.TextureLoader().loadAsync(OUTDOORS_VIEW), loadSurfaces()]);
   signal.throwIfAborted();
-  sky.mapping = THREE.EquirectangularReflectionMapping;
+  sky.mapping = street.mapping = THREE.EquirectangularReflectionMapping;
+  street.colorSpace = THREE.SRGBColorSpace;
 
   // Same shape as the space on screen, and enough pixels to be worth saving
   const aspect = Math.max(0.4, frame.clientWidth / Math.max(1, frame.clientHeight)), pixels = touch ? 700_000 : 1_400_000;
   const width = Math.round(Math.sqrt(pixels * aspect)), height = Math.round(width / aspect);
 
+  loadFilm();
   const canvas = document.createElement('canvas');
   const renderer = new THREE.WebGLRenderer({ canvas, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
-  const discard: (() => void)[] = [() => sky.dispose(), () => { renderer.dispose(); renderer.forceContextLoss(); canvas.remove(); }];
+  const discard: (() => void)[] = [() => { sky.dispose(); street.dispose(); }, () => { renderer.dispose(); renderer.forceContextLoss(); canvas.remove(); }];
   signal.addEventListener('abort', () => discard.forEach((run) => run()), { once: true });
   renderer.setSize(width, height, false);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.8;
+  renderer.toneMapping = THREE.CustomToneMapping;
+  renderer.toneMappingExposure = LIGHTING.exposure;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-  const bounds = frameBalcony(computeAssemblyBounds(plan), balcony, plan, crops);
-  const camera = new THREE.PerspectiveCamera(32, aspect, 0.1, 300), view = lastView(plan.id);
-  if (view) {
-    camera.position.set(...view.position);
-    camera.lookAt(...view.target);
-  } else {
-    const far = cameraDistance(bounds.radius, aspect), look = bounds.height * 0.45;
-    camera.position.set(bounds.centerX + far * 0.72, look + far * 0.36, bounds.centerZ + far * 0.78);
-    camera.lookAt(bounds.centerX, look, bounds.centerZ);
-  }
+  const view = lastView(plan.id) ?? insideView(balcony, plan, aspect);
+  const camera = new THREE.PerspectiveCamera(view.fov, aspect, 0.1, 300);
+  camera.position.set(...view.position);
+  camera.lookAt(...view.target);
   camera.updateMatrixWorld();
 
   const farm = buildFarm(balcony, plan, models, touch ? 200_000 : 600_000);
   farm.cutAway(camera.position);
   discard.push(farm.dispose);
   const scene = new THREE.Scene();
-  scene.background = scene.environment = sky;
-  scene.backgroundBlurriness = 0.06;
-  scene.environmentIntensity = 1.15;
+  scene.background = street;
+  scene.backgroundIntensity = LIGHTING.view;
+  scene.environment = sky;
+  scene.environmentIntensity = LIGHTING.sky;
   scene.add(flatten(farm.group));
 
   // A sun with a real size gives shadows that soften with distance

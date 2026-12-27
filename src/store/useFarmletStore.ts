@@ -43,7 +43,7 @@ export type StudioPhase =
 export type ActiveTab = 'plans' | 'bom' | 'roi' | 'coach' | 'doctor';
 export type MobileSection = 'studio' | 'plans' | 'roi' | 'bom' | 'care';
 export type ActiveModal = 'voice' | 'balcony' | 'bill' | null;
-export type CameraPreset = 'iso' | 'blueprint' | 'plumbing' | 'eye';
+export type CameraPreset = 'inside' | 'iso' | 'blueprint' | 'plumbing' | 'eye';
 export type StudioViewMode = '3d' | 'render';
 
 export interface AuthUserSummary {
@@ -211,8 +211,8 @@ export const useFarmletStore = create<FarmletState>()(
       showSunHeatmap: false,
       showHazardZones: true,
       showLabels: false,
-      sunHourOfDay: 10,
-      cameraPreset: 'iso',
+      sunHourOfDay: 8,
+      cameraPreset: 'inside',
       cameraRequestNonce: 0,
       inspectedItem: null,
       studioViewMode: '3d',
