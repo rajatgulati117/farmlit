@@ -385,7 +385,7 @@ function HydroStructureMesh({
   xrayMode,
   onInspect,
 }: {
-  structure: HydroStructure3D;
+  structure: HydroStructure3D & { rotationYDeg?: 0 | 90 };
   xrayMode: boolean;
   onInspect: (item: InspectedItem) => void;
 }) {
@@ -397,7 +397,19 @@ function HydroStructureMesh({
     podCount,
     reservoirLiters,
     pumpSpec,
+    rotationYDeg = 0,
   } = structure;
+
+  // sizeFt is the footprint as it stands on the floor. The models are built
+  // facing the railing, so a turned unit is sized unturned and then rotated.
+  const turned = rotationYDeg === 90;
+  const targetSize = useMemo<[number, number, number]>(
+    () =>
+      turned
+        ? [sizeFt.depth, sizeFt.height, sizeFt.width]
+        : [sizeFt.width, sizeFt.height, sizeFt.depth],
+    [turned, sizeFt.width, sizeFt.height, sizeFt.depth]
+  );
 
   const handleSelect = (e: { stopPropagation: () => void }) => {
     e.stopPropagation();
@@ -430,11 +442,12 @@ function HydroStructureMesh({
   return (
     <group
       position={[positionFt.x, positionFt.y, positionFt.z]}
+      rotation={[0, turned ? Math.PI / 2 : 0, 0]}
       onClick={handleSelect}
     >
       <GlbSlot
         slot={structureSlot}
-        targetSize={[sizeFt.width, sizeFt.height, sizeFt.depth]}
+        targetSize={targetSize}
         xrayMode={xrayMode}
         fallback={null}
       />
