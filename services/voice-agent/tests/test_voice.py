@@ -351,6 +351,29 @@ async def test_affirmation_and_question_are_one_utterance():
     assert spoken[0].endswith(processor._last_question)
 
 
+@pytest.mark.asyncio
+async def test_a_failure_choosing_the_next_question_does_not_repeat_the_old_one():
+    processor, session, emitted = make_processor()
+    await processor.begin()
+    real_next_utterance = session.next_utterance
+    failures = [AttributeError("no such food")]
+
+    def failing_once():
+        if failures:
+            raise failures.pop()
+        return real_next_utterance()
+
+    session.next_utterance = failing_once
+    for answer in FULL_INTERVIEW:
+        await processor.process_frame(final_frame(answer), FrameDirection.DOWNSTREAM)
+
+    # The first answer was kept, so the call went on to the next question.
+    spoken = [frame.text for frame, _ in emitted if isinstance(frame, TTSSpeakFrame)]
+    assert sum("How many people eat at home" in text for text in spoken) == 1
+    assert processor.payload["state"]["householdSize"] == 4
+    assert len(processor.payload["state"]["items"]) == 2
+
+
 # BLOCK 12: A participant who leaves, or who never joins, ends the run. The bot
 # previously held the Daily room open until its TTL expired.
 @pytest.mark.asyncio

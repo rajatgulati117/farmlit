@@ -1722,6 +1722,17 @@ class VoiceInterviewProcessor(FrameProcessor):
             # repeat and keeps the interview alive.
             print(f"[the turn failed: {error}]")
             traceback.print_exc()
+            if self._last_question is not None and self._session.pending_question_key is None:
+                # The answer went in, and choosing the next question failed.
+                # With nothing pending, every answer to a repeat of the old
+                # question would fail as well, so go on to a new one.
+                try:
+                    utterance = await asyncio.to_thread(self._session.next_utterance)
+                except Exception as again:
+                    print(f"[no next question either: {again}]")
+                else:
+                    await self._reply(None, utterance, REPLY_GAP_SECONDS)
+                    return
             if self._last_question is not None:
                 self._enter(TurnState.AWAITING_ANSWER, "turn failed; re-asking")
                 await self._speak(

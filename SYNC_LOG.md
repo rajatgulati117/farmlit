@@ -303,3 +303,8 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
 - The local voice service on port 8788 still runs. To use it again, delete the `NEXT_PUBLIC_VOICE_AGENT_URL` line from `.env.local`.
 - This repo is public, so keep the server's address out of it.
 - **Antigravity:** moving sign-in before the voice step now matters on this Mac too. "Start Voice Chat (No Login Needed)" leads to a call that is refused until the user signs in.
+
+[2026-12-27 23:35] [Claude Code] Fixed: **The voice bot repeated one question until the caller hung up** | Why: on Raj's first call to the AWS bot, a stray "हाँ" was read as "no vegetables", and choosing the next question then crashed | Files: `services/voice-agent/src/interview_service/{engine,voice}.py`, tests | Next/Needs: restart the voice service wherever it runs
+
+- The food question is asked again after a first "none" or "not sure", and the amounts are skipped when there is no food to ask about.
+- If choosing the next question ever fails, the call now goes on instead of repeating the old one. The bug was not specific to AWS.

@@ -309,3 +309,27 @@ def test_an_amount_with_no_food_named_goes_only_to_the_food_asked_about():
     answer(d, "half a kilo twice a week")
     assert d.profile.items["palak"].grams_per_purchase == 500
     assert d.profile.items["potato"].grams_per_purchase is None
+
+
+@pytest.mark.parametrize("kind", ["none", "unsure"])
+def test_a_stray_yes_does_not_close_the_food_question(kind):
+    d, _ = driver(**{"हाँ": decision(kind)})
+    answer(d, "four of us")
+    assert answer(d, "हाँ") == "produce"
+    assert answer(d, "palak and aloo") == "produce"
+    assert d.next_question().agenda_item.spec.key == "quantities"
+
+
+@pytest.mark.parametrize("kind", ["none", "unsure"])
+def test_no_foods_named_twice_moves_on_without_asking_for_amounts(kind):
+    d, _ = driver(**{"not sure": decision(kind)})
+    answer(d, "four of us")
+    assert [answer(d, "not sure") for _ in range(2)] == ["produce", "produce"]
+    assert d.next_question().agenda_item.spec.key == "preferences"
+
+
+def test_amounts_are_skipped_when_there_is_no_food_left_to_ask_about():
+    d, _ = driver()
+    answer(d, "four of us")
+    d._item("produce").covered = True
+    assert d.next_question().agenda_item.spec.key == "preferences"

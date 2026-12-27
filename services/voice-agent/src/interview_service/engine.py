@@ -130,6 +130,11 @@ class EngineTurnDriver:
         if self._pending is not None:
             return self._pending
         item = self._next_item()
+        if item is not None and item.spec.key == "quantities" and self.profile.next_detail() is None:
+            # No food to ask about. This used to raise, and a call on 2026-12-27
+            # then repeated one question until the caller hung up.
+            item.covered = True
+            item = self._next_item()
         if item is None:
             return None
         self._pending = EngineQuestion(self._question_text(item), item)
@@ -226,7 +231,9 @@ class EngineTurnDriver:
         elif key == "quantities":
             pass  # One food's answer never closes the topic for the others.
         elif kind in ("none", "unsure"):
-            item.covered = True
+            # A stray "हाँ" while thinking was once read as "no vegetables", and
+            # the plan is built on the foods. Ask for them again before moving on.
+            item.covered = item.covered or key != "produce"
         elif key == "preferences":
             # The end of a price can land here; that has not answered it.
             item.covered = item.covered or (kind == "substantive" and not changed)
