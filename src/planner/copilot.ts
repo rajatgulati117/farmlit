@@ -6,6 +6,7 @@
 import type { BalconyProfile, HydroSystemType, LanguagePreference } from '@/types/contracts';
 import { CROP_EXTRAS, CROP_IDS, CROPS, isCropId, type CropId } from '@/data/crops';
 import { chatJson, SARVAM_MODELS, SarvamError, type ChatMessage, type JsonSchema } from '@/lib/sarvam';
+import { findProduce } from '@/voice/lexicon';
 import type { DesignConstraints, DesignPriority, KeepOutZone, PlannerHousehold } from './types';
 
 const THIRD = 1 / 3;
@@ -23,7 +24,7 @@ const PLACES = {
 } satisfies Record<string, KeepOutZone>;
 type Place = keyof typeof PLACES;
 
-const PRIORITIES: DesignPriority[] = ['most_savings', 'lowest_cost', 'least_work', 'most_food'];
+const PRIORITIES: DesignPriority[] = ['most_plants', 'most_savings', 'lowest_cost', 'least_work', 'most_food'];
 const SYSTEMS: HydroSystemType[] = ['dwc', 'vertical_tower', 'nft', 'dutch_bucket'];
 const MAX_BUDGET_INR = 500_000;
 const MAX_REQUEST_CHARS = 1000;
@@ -61,7 +62,7 @@ const NOTHING: RawRequest = {
 const SYSTEM_PROMPT = `You fill in a settings form from a family's request about their balcony garden. The request can be in any Indian language or a mix. Never ask questions. Fill in every setting the request mentions, even if other parts are vague, and leave the rest at "", 0, "unchanged" or [].
 
 - budgetWords, budgetInr: only if they mention money. Copy their words, then give the new most they will spend on setup, in rupees. For "1000 less", subtract from the current budget.
-- priorityWords, priority: only if they say what matters most. Copy their words, then choose: most_savings (save more money), lowest_cost (cheap to set up), least_work (easy, less daily care), most_food (a bigger harvest overall). Refusing a system, or wanting more of one crop, is not a priority.
+- priorityWords, priority: only if they say what matters most. Copy their words, then choose: most_plants (fill the whole balcony, as many plants of any kind as fit), most_savings (save more money), lowest_cost (cheap to set up), least_work (easy, less daily care), most_food (a bigger harvest of what they eat). Refusing a system is not a priority. Wanting more of a named crop, such as "methi zyada" or "more mint", is not a priority either: put it in preferCrops only and leave priority "unchanged".
 - keepFree: places to leave empty. Left and right are as seen from the house door, facing the railing.
 - preferCrops: crops they want, or want more of. avoidCrops: crops they do not want. Use only these ids: ${CROP_IDS.map((id) => `${id} (${CROP_EXTRAS[id].aliases.filter((name) => /^[a-z ]+$/.test(name)).slice(0, 3).join(', ')})`).join('; ')}. Any tomato is cherry_tomato. Leafy greens in general are palak and chaulai.
 - avoidSystems: equipment they do not want. dwc = crates or tubs, vertical_tower = towers, nft = rails or pipes, dutch_bucket = buckets.
@@ -105,9 +106,11 @@ export function readRequest(raw: RawRequest, request: string, budgetNow: number)
     ? Math.min(MAX_BUDGET_INR, Math.round(raw.budgetInr)) : 0;
   const newBudget = budget && budget !== budgetNow ? budget : 0;
   const priority = PRIORITIES.find((value) => value === raw.priority && isQuoted(raw.priorityWords, request));
+  // "More palak" is about one crop. The model sometimes reads it as more plants or more food overall.
+  const onlyOneCrop = (priority === 'most_plants' || priority === 'most_food') && findProduce(raw.priorityWords).length > 0;
   return {
     // A spending limit is not a wish for the cheapest plan, though the model often adds one.
-    ...(priority && !(newBudget && priority === 'lowest_cost') && { priority }),
+    ...(priority && !onlyOneCrop && !(newBudget && priority === 'lowest_cost') && { priority }),
     ...(newBudget && { budgetCapInr: newBudget }),
     ...(places.length && { extraKeepOutZones: places.map((place) => PLACES[place]) }),
     ...(preferCrops.length && { preferCrops }),
@@ -117,6 +120,7 @@ export function readRequest(raw: RawRequest, request: string, budgetNow: number)
 }
 
 const GOAL_WORDS: Record<DesignPriority, Record<LanguagePreference, string>> = {
+  most_plants: { en: 'fit as many plants as possible', hi: 'ज़्यादा से ज़्यादा पौधे', hinglish: 'ज़्यादा से ज़्यादा plants' },
   most_savings: { en: 'aim for the most savings', hi: 'सबसे ज़्यादा बचत पर ध्यान', hinglish: 'सबसे ज़्यादा saving पर focus' },
   lowest_cost: { en: 'aim for the lowest setup cost', hi: 'सबसे कम खर्च पर ध्यान', hinglish: 'सबसे कम setup cost पर focus' },
   least_work: { en: 'aim for the least daily work', hi: 'रोज़ की कम मेहनत पर ध्यान', hinglish: 'कम daily मेहनत पर focus' },

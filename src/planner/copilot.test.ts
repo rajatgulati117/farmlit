@@ -29,6 +29,25 @@ test('settings the family never asked for are dropped', () => {
   assert.deepEqual(read('x', { priority: 'x', budgetInr: NaN, keepFree: ['roof', 'toString'], preferCrops: ['mango'], avoidSystems: null } as unknown as Partial<RawRequest>), {});
 });
 
+test('more of one crop does not replace the goal the family chose', () => {
+  const chosen = { priority: 'least_work' } as const;
+  for (const [request, words, crop] of [
+    ['budget 1000 kam karo aur palak zyada lagao', 'palak zyada lagao', 'palak'],
+    ['more coriander please', 'more coriander', 'dhaniya'],
+    ['पुदीना ज़्यादा लगाओ', 'पुदीना ज़्यादा', 'pudina'],
+  ]) {
+    for (const priority of ['most_plants', 'most_food'] as const) {
+      const asked = read(request, { priority, priorityWords: words, preferCrops: [crop] });
+      assert.deepEqual(asked, { preferCrops: [crop] });
+      assert.equal(mergeConstraints(chosen, asked, 'en').priority, 'least_work');
+    }
+  }
+  for (const [words, priority] of [
+    ['as many plants as will fit', 'most_plants'], ['Use all the space', 'most_plants'], ['पूरी बालकनी पौधों से भर दो', 'most_plants'],
+    ['zyada se zyada paudhe', 'most_plants'], ['biggest harvest you can', 'most_food'], ['save more on tomatoes', 'most_savings'],
+  ] as const) assert.deepEqual(read(words, { priority, priorityWords: words }), { priority }, words);
+});
+
 test('a request changes the plan, and requests add up', () => {
   const first = mergeConstraints({}, read('left side free, less work, lettuce, no tomato', {
     priority: 'least_work', priorityWords: 'less work', keepFree: ['left_end'], preferCrops: ['lettuce'], avoidCrops: ['cherry_tomato'],

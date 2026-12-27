@@ -21,7 +21,8 @@ export interface PlumbingLayout {
   tubes: { id: string; role: 'supply' | 'return' | 'air'; diameterMm: number; pathFt: Vec3Ft[] }[];
 }
 
-export type DesignPriority = 'most_savings' | 'lowest_cost' | 'least_work' | 'most_food';
+/** `most_plants` is the default: fill the space first, then save as much as possible */
+export type DesignPriority = 'most_plants' | 'most_savings' | 'lowest_cost' | 'least_work' | 'most_food';
 
 /** Same 0..1 floor fractions as Obstruction.bounds */
 export interface KeepOutZone {
@@ -66,6 +67,10 @@ export interface PlannedFarmlet extends FarmletPlan {
   careMinutesPerDay: number;
   /** Things the user should know before choosing, such as low sun or no socket */
   warnings: string[];
+  /** `usableSqFt` is about what is left after doors, obstructions, AC air and a 2 ft path */
+  space: { plants: number; equipmentSqFt: number; usableSqFt: number; usedPercent: number };
+  /** Share of the harvest, by weight, that is more than the family now buys */
+  surplusPercent: number;
   /** Why the plan looks the way it does */
   reasons: string[];
   /** Estimated monthly harvest per crop, and how much of it replaces shopping */

@@ -199,3 +199,17 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
 - **Light Native Mobile Bottom Sheets (`VoiceInterviewModal.tsx`, `BalconyScanModal.tsx`, `BillScanModal.tsx`):**
   - Converted all 3 intake modals into slide-up mobile bottom sheets (`rounded-t-3xl` with drag handle on mobile, centered card on desktop) with zero dark tones.
 - **Verification:** `npm run typecheck` passed cleanly; zero dark background classes remain.
+
+[2026-12-27 12:00] [Claude Code] Built: **The recommended plan now fills the balcony with as many plants as it can** | Why: Raj's new constraint | Files: `src/planner/{plans,layout,types,copilot}.ts`, tests | Next/Needs: see below. `generateFarmletPlans` and `designFarmlet` keep their signatures.
+
+- New goal `most_plants` ("Most Plants") is the default and comes first. Among plans within 5% of the most plants, the one that saves the most wins. `most_savings` and `lowest_cost` follow, so the family can compare.
+- Limits still apply: budget, care minutes, 2 ft path, doors, AC air, sun, shared tanks, foods the family refuses. The rule that a unit must pay for itself in 3 years does not apply to this plan.
+- Filling costs more and can save less. Demo family at ₹5,000: 26 plants, ₹4,822, ₹180 a month, against 9 plants, ₹2,932, ₹275 a month for "Most Savings". With no budget, the fullest plan can cost more to run than it saves; `warnings` says so.
+- New fields on each plan (`src/planner/types.ts`): `space: { plants, equipmentSqFt, usableSqFt, usedPercent }` and `surplusPercent` (harvest beyond what the family buys, never counted as savings). `reasons[0]` says what stops it holding more plants.
+- The co-pilot understands "fill the space" as `most_plants`; "biggest harvest" stays `most_food`. Asking for more of one crop ("palak zyada") only favours that crop and keeps the goal already chosen.
+
+**For Antigravity:**
+1. `useFarmletStore.ts` picks the `vertical_tower` slot by default and keeps the old slot after a new interview or scan. Please select `plans[0].id` in both cases, or the recommended plan will not be the one shown.
+2. Show `plan.warnings` beside the savings figure, above all "This costs more to run than it saves."
+3. `rules.ts` `walk_aisle` warns when under 40% of the floor is free. A full balcony can trip it although the 2 ft path is kept.
+4. A full plan can have up to 30 units and hundreds of plants on a large terrace. Check the 3D view with one.

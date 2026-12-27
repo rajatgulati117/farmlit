@@ -24,7 +24,6 @@ const REACH_FT = 2;
 const WALK_UNDER_FT = 6;
 const AC_CLEAR_FT = 2;
 const STEP_FT = 0.25;
-const MAX_FLOOR_SHARE = 0.5;
 /** Positions tried before deciding that nothing leaves a walkway */
 const MAX_TRIES = 150;
 
@@ -168,7 +167,7 @@ export function createSpace(balcony: BalconyProfile, keepOut: KeepOutZone[] = []
   const reach = cells.length ? floodFrom(cells[0], walk, walk.fixed) : null;
   walk.doors = cells.filter((open) => open.some((cell) => reach![cell]));
   if (reach) walk.span = columnSpan(reach, walk.columns);
-  return { balcony, blocked, walk, step: length * width > 90 ? 0.5 : STEP_FT, spots: new Map() };
+  return { balcony, blocked, walk, step: length * width > 50 ? 0.5 : STEP_FT, spots: new Map() };
 }
 
 /** True when every door still opens onto one path that reaches all the equipment. */
@@ -231,12 +230,33 @@ function openSpots(space: Space, request: SpotRequest): ScoredSpot[] {
   return spots;
 }
 
-/** The sunniest free spot, preferring the railing side and tight grouping. */
-export function findSpot(space: Space, request: SpotRequest, placed: Footprint[]): Placed | null {
+const EDGE = 0.02;
+const touching = (from: number, to: number, otherFrom: number, otherTo: number): number =>
+  Math.max(0, Math.min(to, otherTo) - Math.max(from, otherFrom));
+
+/** Feet of a unit's outline that rest against walls, the railing or other units. Snug units waste the least floor. */
+function contactFt(a: Footprint, placed: Footprint[], length: number, width: number): number {
+  const [x0, x1, z0, z1] = [a.x - a.width / 2, a.x + a.width / 2, a.z - a.depth / 2, a.z + a.depth / 2];
+  let contact = (x0 < EDGE ? a.depth : 0) + (x1 > length - EDGE ? a.depth : 0) + (z0 < EDGE ? a.width : 0) + (z1 > width - EDGE ? a.width : 0);
+  for (const b of placed) {
+    const [u0, u1, w0, w1] = [b.x - b.width / 2, b.x + b.width / 2, b.z - b.depth / 2, b.z + b.depth / 2];
+    if (Math.abs(x0 - u1) < EDGE || Math.abs(x1 - u0) < EDGE) contact += touching(z0, z1, w0, w1);
+    if (Math.abs(z0 - w1) < EDGE || Math.abs(z1 - w0) < EDGE) contact += touching(x0, x1, u0, u1);
+  }
+  return contact;
+}
+
+export interface SpotOptions {
+  /** `sunny` takes the best light; `snug` packs units together to fit more of them */
+  style?: 'sunny' | 'snug';
+  /** A last check on a position, such as whether it leaves other plants in shade */
+  accept?: (spot: Placed) => boolean;
+}
+
+/** The best free spot. Sunny spots also prefer the railing side and tight grouping. */
+export function findSpot(space: Space, request: SpotRequest, placed: Footprint[], { style = 'sunny', accept }: SpotOptions = {}): Placed | null {
   const { length, width, height } = space.balcony.dimensionsFt;
   if (request.clearHeightFt > height) return null;
-  const used = placed.reduce((sum, p) => sum + p.width * p.depth, request.width * request.depth);
-  if (used > length * width * MAX_FLOOR_SHARE) return null;
 
   const found: ScoredSpot[] = [];
   next: for (const { spot, score } of openSpots(space, request)) {
@@ -245,13 +265,31 @@ export function findSpot(space: Space, request: SpotRequest, placed: Footprint[]
       if (overlaps(spot, other)) continue next;
       spread += Math.hypot(other.x - spot.x, other.z - spot.z);
     }
-    found.push({ spot, score: score - spread / Math.max(1, placed.length) });
+    found.push({ spot, score: style === 'snug' ? contactFt(spot, placed, length, width) * 100 + score : score - spread / Math.max(1, placed.length) });
   }
   found.sort((a, b) => b.score - a.score);
   // Try the best few, then sample the rest, so a narrow balcony still finds its free end.
   const stride = Math.max(1, Math.ceil(found.length / MAX_TRIES));
   for (let i = 0; i < found.length; i += i < 20 ? 1 : stride) {
-    if (leavesWalkway(space, [...placed, found[i].spot])) return found[i].spot;
+    const { spot } = found[i];
+    if ((!accept || accept(spot)) && leavesWalkway(space, [...placed, spot])) return spot;
   }
   return null;
+}
+
+/**
+ * About how much floor equipment could stand on: what is free of doors,
+ * obstructions, AC air and places kept empty, less a path along the balcony.
+ */
+export function usableFloorSqFt({ balcony, blocked }: Space): number {
+  const { length, width } = balcony.dimensionsFt;
+  const cell = 0.1;
+  let free = 0, all = 0;
+  for (let x = cell / 2; x < length; x += cell) {
+    for (let z = cell / 2; z < width; z += cell) {
+      all++;
+      if (!blocked.some((area) => area.fromFt < 1.9 && Math.abs(area.x - x) < area.width / 2 && Math.abs(area.z - z) < area.depth / 2)) free++;
+    }
+  }
+  return Math.max(0, (free / all) * length * width - WALKWAY_FT * Math.max(length, width));
 }

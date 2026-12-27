@@ -41,7 +41,7 @@ test('crops that share a feed group can share a tank', () => {
 });
 
 test('plans grow with the family, and with the balcony when the family needs it', () => {
-  const saved = (b: BalconyProfile, h: typeof roomy) => generateFarmletPlans(b, h)[0].economics.monthlyNetSavingsInr;
+  const saved = (b: BalconyProfile, h: typeof roomy) => generateFarmletPlans(b, h, { priority: 'most_savings' })[0].economics.monthlyNetSavingsInr;
   assert.ok(saved(open(16, 6), eats(3)) > saved(open(16, 6), roomy) * 1.5);
   assert.ok(saved(open(16, 6), eats(3)) > saved(open(5, 3), eats(3)));
 });
@@ -58,9 +58,41 @@ test('budget is a hard limit, and an impossible one is explained', () => {
   assert.match(broke.message, /300/);
 });
 
+test('the first plan holds the most plants, and every limit still applies', () => {
+  const sizes = [[5, 3], [8, 4], [10, 3], [12, 5]] as const;
+  for (const [length, width] of sizes) {
+    for (const h of [roomy, eats(3), { ...household, monthlyBudgetCapInr: 3000 }, { ...roomy, careMinutesPerDay: 15 }]) {
+      const [first, ...others] = generateFarmletPlans(open(length, width), h);
+      assert.equal(first.goal, 'most_plants');
+      assert.equal(first.space.plants, first.placements.length);
+      // Plans within 5% count as equally full, and then the better saving wins.
+      for (const other of others) assert.ok(first.space.plants >= other.space.plants * 0.95, `${length}x${width}: ${other.goal} holds more`);
+      // With little care time, a partly empty unit can beat a smaller full one.
+      if (!('careMinutesPerDay' in h)) assert.equal(first.placements.length, first.structures.reduce((sum, s) => sum + s.podCount, 0), 'no empty slots');
+      if (h.monthlyBudgetCapInr) assert.ok(first.economics.setupCostInr <= h.monthlyBudgetCapInr);
+      if ('careMinutesPerDay' in h) assert.ok(first.careMinutesPerDay <= 15);
+    }
+  }
+});
+
+test('more money or a bigger balcony never means fewer plants', () => {
+  const count = (b: BalconyProfile, budget: number) => generateFarmletPlans(b, { ...household, monthlyBudgetCapInr: budget })[0].space.plants;
+  const byBudget = [1000, 2000, 5000, 10_000, 20_000].map((budget) => count(balcony, budget));
+  assert.deepEqual(byBudget, [...byBudget].sort((a, b) => a - b));
+  const bySize = ([[5, 3], [8, 4], [12, 5]] as const).map(([length, width]) => count(open(length, width), 0));
+  assert.deepEqual(bySize, [...bySize].sort((a, b) => a - b));
+});
+
+test('a plan that grows more than the family eats says so', () => {
+  const [plan] = generateFarmletPlans(open(12, 5), roomy);
+  assert.ok(plan.surplusPercent > 50);
+  assert.ok(plan.warnings.some((line) => line.includes(`${plan.surplusPercent}% of the harvest`)));
+  if (plan.economics.monthlyNetSavingsInr < 0) assert.ok(plan.warnings.includes('This costs more to run than it saves.'));
+});
+
 test('the plan called Most Savings saves the most, and ids are unique', () => {
   for (const h of [household, roomy, eats(2)]) {
-    const found = generateFarmletPlans(balcony, h);
+    const found = generateFarmletPlans(balcony, h, { priority: 'most_savings' });
     assert.equal(found[0].goal, 'most_savings');
     assert.equal(new Set(found.map(({ id }) => id)).size, found.length);
     assert.ok(found.every((p) => p.economics.monthlyNetSavingsInr <= found[0].economics.monthlyNetSavingsInr));
@@ -114,11 +146,11 @@ test('low beams, AC air and requested empty areas are respected', () => {
 });
 
 test('a rail along a side wall keeps its plants inside its footprint', () => {
-  const plan = generateFarmletPlans(open(3.6, 12), roomy, { avoidSystems: ['vertical_tower', 'dwc', 'dutch_bucket'] })[0];
-  const [rail] = plan.structures;
-  assert.equal(rail.rotationYDeg, 90);
+  const [plan] = generateFarmletPlans(open(3.6, 12), roomy, { avoidSystems: ['vertical_tower', 'dwc', 'dutch_bucket'] });
+  assert.ok(plan.structures.some(({ rotationYDeg }) => rotationYDeg === 90));
   for (const { positionFt: p } of plan.placements) {
-    assert.ok(Math.abs(p.x - rail.positionFt.x) <= rail.sizeFt.width / 2 && Math.abs(p.z - rail.positionFt.z) <= rail.sizeFt.depth / 2);
+    assert.ok(plan.structures.some(({ positionFt: at, sizeFt: size }) =>
+      Math.abs(p.x - at.x) <= size.width / 2 && Math.abs(p.z - at.z) <= size.depth / 2));
   }
 });
 

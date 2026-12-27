@@ -1,6 +1,7 @@
 /**
  * The design brain. It tries many combinations of crates, towers, rails and
  * buckets, drops every one that breaks a rule, and keeps the best for each goal.
+ * The first plan fills the space with as many plants as the rules allow.
  * Deterministic: the same balcony and household always give the same plans.
  *
  * Savings only count produce the household already buys. A pod that grows more
@@ -8,7 +9,7 @@
  */
 import type { BalconyProfile, FarmletPlan, PlantPlacement3D } from '@/types/contracts';
 import { CROP_EXTRAS, CROP_LIST, CROPS, isCropId, type CropId, type FeedGroup } from '@/data/crops';
-import { createSpace, findSpot, sunHoursAt, zoneAt, type Space } from './layout';
+import { createSpace, findSpot, round, sunHoursAt, usableFloorSqFt, zoneAt, type Placed, type Space } from './layout';
 import {
   billOfMaterials, buildKit, KIT_LITERS, kitSizes, needsSocket, PITCH_CM, plumbingFor, structuresFor, systemOf,
   wattHoursPerDay, type KitCounts, type KitType, type PlacedKit,
@@ -32,6 +33,12 @@ const SHADED_SHARE = 0.6;
 const WORTHWHILE_MONTHS = 36;
 /** The other two plans must still save at least this share of the best plan */
 const USEFUL_SHARE = 0.5;
+/** Plans with nearly the most plants count as equally full, so that savings can choose between them */
+const EQUALLY_FULL = 0.95;
+/** Keeps planning quick on terraces far larger than a balcony */
+const MAX_FILL_UNITS = 30;
+/** Buckets hold one plant each but save the most, so try giving a few of them the best light */
+const STARTING_BUCKETS = 3;
 const HEAVY_WATER_LITRES = 100;
 const MAX_KITS: KitCounts = { crate: 4, tower: 3, rail: 2, bucket: 8 };
 /** `paybackWeeks` when a plan never pays for itself; JSON cannot carry Infinity */
@@ -76,6 +83,8 @@ interface Brief {
   demand: Demand;
   wanted: CropId[];
   crops: CropId[];
+  /** Anything they have not refused, for slots that nothing they buy can use */
+  spareCrops: CropId[];
   allowed: Record<KitType, boolean>;
   budget: number;
   careMinutes: number;
@@ -89,17 +98,18 @@ function readBrief(balcony: BalconyProfile, consume: PlannerHousehold, ask: Desi
   const unwanted = new Set([...(consume.doesNotWant ?? []).filter((id) => !prefer.includes(id as CropId)), ...(ask.avoidCrops ?? [])]);
   const wanted = [...new Set([...prefer, ...(consume.wantsToGrow ?? []).filter(isCropId)])].filter((id) => !unwanted.has(id));
   const crops = CROP_LIST.map(({ id }) => id as CropId).filter((id) => !unwanted.has(id) && (demand.grams.has(id) || wanted.includes(id)));
+  const spareCrops = CROP_LIST.map(({ id }) => id as CropId).filter((id) => !unwanted.has(id));
   const allow = (type: KitType) =>
     !ask.avoidSystems?.includes(systemOf(type)) &&
     (balcony.hasPowerOutletNearby || !needsSocket(type)) &&
     // Rail plants wilt within hours if the pump stops, so not for a first garden.
     !(type === 'rail' && consume.experienceLevel === 'beginner');
   return {
-    demand, wanted, crops,
+    demand, wanted, crops, spareCrops,
     allowed: { crate: allow('crate'), tower: allow('tower'), rail: allow('rail'), bucket: allow('bucket') },
     budget: ask.budgetCapInr ?? consume.monthlyBudgetCapInr,
     careMinutes: consume.careMinutesPerDay ?? 0,
-    priority: ask.priority ?? 'most_savings',
+    priority: ask.priority ?? 'most_plants',
   };
 }
 
@@ -126,36 +136,54 @@ interface Planting {
   valueInr: number;
 }
 
+/** Taller equipment on the railing side takes light from what stands behind it. */
+const shades = (front: PlacedKit, back: PlacedKit): boolean =>
+  front !== back && front.topFt > back.topFt + 0.5 &&
+  front.spot.z - front.spot.depth / 2 >= back.spot.z + back.spot.depth / 2 - 1e-6 &&
+  Math.abs(front.spot.x - back.spot.x) < front.spot.width / 2;
+
 /** Hours of sun at each pod, allowing for taller equipment on the railing side. */
 function podSun(balcony: BalconyProfile, kits: PlacedKit[]): number[][] {
   return kits.map((kit) => {
-    const shaded = kits.some((other) => other !== kit && other.topFt > kit.topFt + 0.5 &&
-      other.spot.z - other.spot.depth / 2 >= kit.spot.z + kit.spot.depth / 2 - 1e-6 &&
-      Math.abs(other.spot.x - kit.spot.x) < other.spot.width / 2);
+    const shaded = kits.some((other) => shades(other, kit));
     return kit.pods.map(({ x, z }) => sunHoursAt(balcony, x, z) * (shaded ? SHADED_SHARE : 1));
   });
 }
 
-function plant(kits: PlacedKit[], sun: number[][], feeds: (FeedGroup | null)[], brief: Brief, still: boolean): Planting {
+function plant(kits: PlacedKit[], sun: number[][], feeds: (FeedGroup | null)[], brief: Brief, still: boolean, full: boolean): Planting {
   const { demand, wanted } = brief;
   const grown: Planting['grown'] = new Map();
   const met = new Set<CropId>();
   let valueInr = 0;
   const crops = kits.map((kit, k) => {
+    const yieldOf = (id: CropId, light: number) =>
+      CROPS[id].yieldGramsPerPodPerMonth * light * (still && !needsSocket(kit.type) ? STILL_WATER_YIELD[isFruiting(id) ? 'fruiting' : 'leafy'] : 1);
     const choices = brief.crops.filter((id) => suits(id, kit.type) && (!feeds[k] || CROP_EXTRAS[id].feedGroup === feeds[k]));
+    const spare = full ? brief.spareCrops.filter((id) => suits(id, kit.type) && (!feeds[k] || CROP_EXTRAS[id].feedGroup === feeds[k])) : [];
     return kit.pods.map((_, p) => {
       const enough = kit.type === 'bucket' ? 1 : 2;
       let best: CropId | null = null, bestGrams = 0, bestValue = 0, bestNet = 0;
       for (const id of choices) {
         const light = lightFactor(id, sun[k][p]);
         if (!light) continue;
-        const grams = CROPS[id].yieldGramsPerPodPerMonth * light * (still && !needsSocket(kit.type) ? STILL_WATER_YIELD[isFruiting(id) ? 'fruiting' : 'leafy'] : 1);
+        const grams = yieldOf(id, light);
         const sofar = grown.get(id);
         const value = Math.min(grams, Math.max(0, (demand.grams.get(id) ?? 0) - (sofar?.grams ?? 0))) / 1000 * (demand.pricePerKg.get(id) ?? 0);
         // A crop they asked for gets its first pods before savings are considered.
         const asked = wanted.includes(id) && (sofar?.pods ?? 0) < enough;
         const net = value - podRunningCost(id) + (asked ? 1e6 - wanted.indexOf(id) : 0);
         if (net > bestNet) { best = id; bestGrams = grams; bestValue = value; bestNet = net; }
+      }
+      if (!best) {
+        // Beyond what saves money, spread the extra plants over the foods they buy.
+        const lit = spare.filter((id) => lightFactor(id, sun[k][p]) > 0);
+        const liked = lit.filter((id) => demand.grams.has(id));
+        const extra = (id: CropId) => (grown.get(id)?.grams ?? 0) / (demand.grams.get(id) ?? 1);
+        best = (liked.length ? liked : lit).reduce<CropId | null>((a, b) => (a && extra(a) <= extra(b) ? a : b), null);
+        if (best) {
+          bestGrams = yieldOf(best, lightFactor(best, sun[k][p]));
+          bestValue = Math.min(bestGrams, Math.max(0, (demand.grams.get(best) ?? 0) - (grown.get(best)?.grams ?? 0))) / 1000 * (demand.pricePerKg.get(best) ?? 0);
+        }
       }
       if (!best) return null;
       const sofar = grown.get(best) ?? { pods: 0, grams: 0 };
@@ -175,24 +203,24 @@ const better = (a: Planting, b: Planting | null): boolean =>
   !b || a.wantedMet > b.wantedMet || (a.wantedMet === b.wantedMet && a.valueInr > b.valueInr + 1e-9);
 
 /** Each shared tank holds one feed strength. Tries every mix, or goes tank by tank when there are many. */
-function plantBest(kits: PlacedKit[], sun: number[][], brief: Brief, still: boolean): Planting {
+function plantBest(kits: PlacedKit[], sun: number[][], brief: Brief, still: boolean, full: boolean): Planting {
   const shared = kits.flatMap(({ type }, k) => (type === 'bucket' ? [] : [k]));
   const feeds: (FeedGroup | null)[] = kits.map(() => null);
-  if (!shared.length) return plant(kits, sun, feeds, brief, still);
+  if (!shared.length) return plant(kits, sun, feeds, brief, still, full);
   let best: Planting | null = null;
   if (shared.length <= 4) {
     for (let mix = 0; mix < 2 ** shared.length; mix++) {
       shared.forEach((k, bit) => { feeds[k] = mix & (1 << bit) ? 'mild' : 'medium'; });
-      const tried = plant(kits, sun, feeds, brief, still);
+      const tried = plant(kits, sun, feeds, brief, still, full);
       if (better(tried, best)) best = tried;
     }
     return best!;
   }
   shared.forEach((k) => { feeds[k] = 'medium'; });
-  best = plant(kits, sun, feeds, brief, still);
+  best = plant(kits, sun, feeds, brief, still, full);
   for (const k of shared) {
     feeds[k] = 'mild';
-    const tried = plant(kits, sun, feeds, brief, still);
+    const tried = plant(kits, sun, feeds, brief, still, full);
     if (better(tried, best)) best = tried;
     else feeds[k] = 'medium';
   }
@@ -209,28 +237,36 @@ interface Candidate {
   setupInr: number;
   runningInr: number;
   netInr: number;
+  plants: number;
   usedGrams: number;
   careMinutes: number;
   /** Monthly saving after spreading the setup cost over WORTHWHILE_MONTHS */
   worthInr: number;
 }
 
-function cost(kits: PlacedKit[], sun: number[][], brief: Brief, aired: boolean): Candidate | null {
-  const planting = plantBest(kits, sun, brief, !aired);
+const setupCost = (kits: PlacedKit[], aired: boolean, seedPackets: number): number =>
+  billOfMaterials(kits, aired).reduce((sum, part) => sum + part.estimatedCostInr, SEED_PACKET_INR * seedPackets);
+
+const careMinutes = (kits: PlacedKit[], pods: number[]): number =>
+  kits.reduce((sum, { type }, k) => sum + (type === 'rail' ? pods[k] * 0.15 : type === 'bucket' ? 1 : pods[k] * 0.3), 5);
+
+function cost(kits: PlacedKit[], sun: number[][], brief: Brief, aired: boolean, full = false): Candidate | null {
+  const planting = plantBest(kits, sun, brief, !aired, full);
   // Equipment with nothing growing in it is never worth buying.
   if (planting.crops.some((row) => row.every((id) => !id))) return null;
   const pods = kits.map((_, k) => planting.crops[k].filter(Boolean).length);
-  const setupInr = billOfMaterials(kits, aired).reduce((sum, part) => sum + part.estimatedCostInr, 0) + SEED_PACKET_INR * planting.grown.size;
+  const setupInr = setupCost(kits, aired, planting.grown.size);
   const tankLitres = kits.reduce((sum, { type }) => sum + KIT_LITERS[type], 0);
   const runningInr = Math.round(
     (wattHoursPerDay(kits, aired) * 30 / 1000) * INR_PER_KWH +
     tankLitres * (30 / 21) * NUTRIENT_INR_PER_LITRE +
     [...planting.grown].reduce((sum, [id, crop]) => sum + crop.pods * podRunningCost(id), 0),
   );
-  const care = kits.reduce((sum, { type }, k) => sum + (type === 'rail' ? pods[k] * 0.15 : type === 'bucket' ? 1 : pods[k] * 0.3), 5);
+  const care = careMinutes(kits, pods);
   const netInr = Math.round(planting.valueInr) - runningInr;
   return {
     aired, kits, planting, setupInr, runningInr, netInr, careMinutes: Math.round(care),
+    plants: pods.reduce((sum, count) => sum + count, 0),
     usedGrams: [...planting.grown].reduce((sum, [id, { grams }]) => sum + Math.min(grams, brief.demand.grams.get(id) ?? 0), 0),
     worthInr: netInr - setupInr / WORTHWHILE_MONTHS,
   };
@@ -290,7 +326,119 @@ function search(space: Space, brief: Brief): { candidates: Candidate[]; fitted: 
   return { candidates, fitted };
 }
 
-const SCORE: Record<DesignPriority, (plan: Candidate) => number> = {
+interface Filled { plans: Candidate[]; hitUnitLimit: boolean }
+
+/**
+ * Packs the floor. Towers hold the most plants per square foot, so each branch
+ * starts with a few buckets and then towers (or rails where towers cannot go),
+ * and fills what is left with smaller units until space, budget or care time
+ * runs out. Money can go further on crates, so with a limit in play every
+ * number of towers is tried.
+ */
+function fill(space: Space, brief: Brief): Filled {
+  const { balcony } = space;
+  const ceiling = balcony.dimensionsFt.height;
+  const { budget, careMinutes: maxMinutes } = brief;
+  const hoursNeeded = (type: KitType) => {
+    const usable = brief.spareCrops.filter((id) => suits(id, type));
+    return usable.length ? Math.min(...usable.map((id) => SUN_HOURS_NEEDED[CROPS[id].sunlightNeeded])) / 2 : Infinity;
+  };
+  const needs: Record<KitType, number> = { crate: hoursNeeded('crate'), tower: hoursNeeded('tower'), rail: hoursNeeded('rail'), bucket: hoursNeeded('bucket') };
+
+  /** Each unit is built once per position, with the light its darkest plant gets */
+  interface Unit extends PlacedKit { darkest: number }
+  const built = new Map<string, Unit>();
+  const unitAt = (type: KitType, spot: Placed): Unit => {
+    const key = `${type}${spot.x},${spot.z},${spot.width},${spot.depth}`;
+    let unit = built.get(key);
+    if (!unit) {
+      const kit = buildKit(type, spot, ceiling);
+      unit = { ...kit, darkest: Math.min(...kit.pods.map(({ x, z }) => sunHoursAt(balcony, x, z))) };
+      built.set(key, unit);
+    }
+    return unit;
+  };
+  const lit = (unit: Unit, shaded: boolean) => unit.darkest * (shaded ? SHADED_SHARE : 1) >= needs[unit.type];
+  const isShaded = (unit: Unit, among: Unit[]) => among.some((other) => shades(other, unit));
+
+  const found = new Map<string, { kits: Unit[]; aired: boolean }>();
+  let hitUnitLimit = false;
+  const podsIn = (kits: PlacedKit[]) => kits.reduce((sum, { pods }) => sum + pods.length, 0);
+  // Without a budget, air pumps change the yield but not what fits.
+  const airOptions = balcony.hasPowerOutletNearby ? (budget > 0 ? [true, false] : [true]) : [false];
+
+  for (const aired of airOptions) {
+    for (const style of ['snug', 'sunny'] as const) {
+      let limited = false;
+      const add = (kits: Unit[], type: KitType): Unit[] | null => {
+        if (!brief.allowed[type] || needs[type] === Infinity) return null;
+        if (kits.length >= MAX_FILL_UNITS) { hitUnitLimit = true; return null; }
+        for (const size of kitSizes(type, ceiling)) {
+          const sample = [...kits, buildKit(type, { x: 0, z: 0, width: size.width, depth: size.depth, turned: false }, ceiling)];
+          const tooDear = budget > 0 && setupCost(sample, aired, 1) > budget;
+          const tooLong = maxMinutes > 0 && Math.round(careMinutes(sample, sample.map(({ pods }) => pods.length))) > maxMinutes;
+          if (tooDear || tooLong) { limited = true; continue; }
+          const spot = findSpot(space, size, kits.map((kit) => kit.spot), {
+            style,
+            // Every plant must get enough light, including those the new unit would shade.
+            accept: (at) => {
+              const unit = unitAt(type, at);
+              return lit(unit, isShaded(unit, kits)) && kits.every((kit) => !shades(unit, kit) || lit(kit, true));
+            },
+          });
+          if (spot) return [...kits, unitAt(type, spot)];
+        }
+        return null;
+      };
+      const finish = (kits: Unit[], types: KitType[]) => {
+        let all = kits;
+        for (const type of types) for (let more = add(all, type); more; more = add(all, type)) all = more;
+        if (all.length) found.set(`${aired}${all.map(({ type, spot }) => `${type}${spot.x},${spot.z}`).join()}`, { kits: all, aired });
+      };
+
+      let start: Unit[] = [];
+      for (let buckets = 0; buckets <= STARTING_BUCKETS; buckets++) {
+        const canTower = add(start, 'tower') !== null;
+        const [main, rest]: [KitType, KitType[]] = canTower ? ['tower', ['rail', 'crate', 'bucket']] : ['rail', ['crate', 'bucket']];
+        const chain = [start];
+        limited = false;
+        for (let more = add(start, main); more; more = add(more, main)) chain.push(more);
+        // With no limit reached, only the branches with the most large units can be the fullest.
+        const branches = limited || budget > 0 || maxMinutes > 0 ? chain : chain.slice(-2);
+        for (const branch of branches) finish(branch, rest);
+        const next = add(start, 'bucket');
+        if (!next) break;
+        start = next;
+      }
+    }
+  }
+
+  const all = [...found.values()];
+  const most = Math.max(0, ...all.map(({ kits }) => podsIn(kits)));
+  const plans = all
+    // Wanted fruit needs a bucket even where a tower would hold more plants, so keep a few emptier ones.
+    .filter(({ kits }) => podsIn(kits) >= most * (brief.wanted.length ? 0.6 : 0.8))
+    .sort((a, b) => podsIn(b.kits) - podsIn(a.kits)).slice(0, 24)
+    .flatMap(({ kits, aired }) => (balcony.hasPowerOutletNearby && !(budget > 0) ? [true, false] : [aired]).flatMap((air) => {
+      // Seed packets are only known once the plants are chosen, and can tip a plan over the budget.
+      for (let left: PlacedKit[] = kits; left.length; left = left.slice(0, -1)) {
+        const plan = cost(left, podSun(balcony, left), brief, air, true);
+        if (plan && (!(budget > 0) || plan.setupInr <= budget)) return [plan];
+      }
+      return [];
+    }));
+  return { plans, hitUnitLimit };
+}
+
+/** The fullest plan; among plans that are about as full, the one that saves the most. */
+function pickFullest(from: Candidate[]): Candidate | undefined {
+  const wantedMet = Math.max(0, ...from.map(({ planting }) => planting.wantedMet));
+  const suitable = from.filter(({ planting }) => planting.wantedMet === wantedMet);
+  const most = Math.max(0, ...suitable.map(({ plants }) => plants));
+  return pickBest(suitable.filter(({ plants }) => plants >= most * EQUALLY_FULL), ({ netInr }) => netInr);
+}
+
+const SCORE: Record<Exclude<DesignPriority, 'most_plants'>, (plan: Candidate) => number> = {
   most_savings: (plan) => plan.worthInr,
   lowest_cost: (plan) => -plan.setupInr,
   least_work: (plan) => -plan.careMinutes + plan.worthInr / 10_000,
@@ -309,10 +457,11 @@ function pickBest(from: Candidate[], score: (plan: Candidate) => number): Candid
 // --- writing the plan -------------------------------------------------------
 
 const GOALS: Record<DesignPriority, { title: string; order: DesignPriority[] }> = {
-  most_savings: { title: 'Most Savings', order: ['most_savings', 'lowest_cost', 'least_work', 'most_food'] },
-  lowest_cost: { title: 'Lowest Cost', order: ['lowest_cost', 'most_savings', 'least_work', 'most_food'] },
-  least_work: { title: 'Least Work', order: ['least_work', 'most_savings', 'lowest_cost', 'most_food'] },
-  most_food: { title: 'Most Food', order: ['most_food', 'most_savings', 'lowest_cost', 'least_work'] },
+  most_plants: { title: 'Most Plants', order: ['most_plants', 'most_savings', 'lowest_cost', 'least_work'] },
+  most_savings: { title: 'Most Savings', order: ['most_savings', 'most_plants', 'lowest_cost'] },
+  lowest_cost: { title: 'Lowest Cost', order: ['lowest_cost', 'most_savings', 'most_plants'] },
+  least_work: { title: 'Least Work', order: ['least_work', 'most_savings', 'most_plants'] },
+  most_food: { title: 'Most Food', order: ['most_food', 'most_plants', 'most_savings'] },
 };
 
 const KIT_WORDS: Record<KitType, [string, string]> = {
@@ -350,7 +499,7 @@ function tanksFor(plan: Candidate, structures: PlannedFarmlet['structures']): Ta
 
 function write(
   plan: Candidate, id: FarmletPlan['id'], goal: DesignPriority,
-  balcony: BalconyProfile, brief: Brief, unlimited: Candidate | undefined,
+  balcony: BalconyProfile, brief: Brief, unlimited: Candidate | undefined, usableSqFt: number, limit: string,
 ): PlannedFarmlet {
   const { kits, planting, setupInr, runningInr, netInr } = plan;
   const { demand } = brief;
@@ -391,14 +540,20 @@ function write(
   const slots = pod - placements.length;
   const missing = brief.wanted.filter((crop) => !planting.grown.has(crop));
   const top = harvest.filter(({ monthlySavingsInr }) => monthlySavingsInr > 0).slice(0, 2);
-  const extraCost = unlimited ? unlimited.setupInr - setupInr : 0;
-  const extraSaving = unlimited ? unlimited.netInr - netInr : 0;
+  const equipmentSqFt = kits.reduce((sum, { spot }) => sum + spot.width * spot.depth, 0);
+  const grownGrams = harvest.reduce((sum, crop) => sum + crop.monthlyGrams, 0);
+  const surplusPercent = grownGrams ? Math.round((1 - harvest.reduce((sum, crop) => sum + crop.usedGrams, 0) / grownGrams) * 100) : 0;
+  const usedPercent = Math.min(100, Math.round((equipmentSqFt / Math.max(1, usableSqFt)) * 100));
+  const extraCost = unlimited && goal !== 'most_plants' ? unlimited.setupInr - setupInr : 0;
+  const extraSaving = unlimited && goal !== 'most_plants' ? unlimited.netInr - netInr : 0;
 
   return {
     id, goal, title: GOALS[goal].title,
     tagline: `${describe(kits)}, ${placements.length} plant${placements.length > 1 ? 's' : ''}`,
     primarySystem: systemOf((['rail', 'tower', 'crate', 'bucket'] as const).find((type) => kits.some((kit) => kit.type === type))!),
     structures, placements, bom, plumbing: plumbingFor(kits, plan.aired), tanks: tanksFor(plan, structures), harvest,
+    space: { plants: placements.length, equipmentSqFt: round(equipmentSqFt, 1), usableSqFt: round(Math.max(equipmentSqFt, usableSqFt), 1), usedPercent },
+    surplusPercent,
     careMinutesPerDay: plan.careMinutes,
     economics: {
       setupCostInr: setupInr, monthlyElectricityAndNutrientInr: runningInr, monthlyGrossSavingsInr: gross,
@@ -406,6 +561,7 @@ function write(
     },
     coveragePercent: spend ? Math.min(100, Math.round((gross / spend) * 100)) : 0,
     reasons: [
+      ...(goal === 'most_plants' ? [`${placements.length} plant${placements.length > 1 ? 's' : ''} on about ${usedPercent}% of the floor that is free once a path is left. ${limit}`] : []),
       ...(top.length ? [`${top.map(({ cropId, monthlySavingsInr }) => `${shortName(cropId)} replaces about ${inr(monthlySavingsInr)}`).join(' and ')} of shopping a month.`] : []),
       `It replaces ${inr(gross)} of the ${inr(spend)} a month you spend on food we can grow.`,
       'Every door opens fully and a 2 ft wide path reaches all the plants.',
@@ -421,6 +577,7 @@ function write(
       ...(brief.careMinutes && plan.careMinutes > brief.careMinutes ? [`Needs about ${plan.careMinutes} minutes a day, more than the ${brief.careMinutes} you have.`] : []),
       ...(netInr <= 0 ? ['This costs more to run than it saves.'] : []),
       ...(netInr > 0 && paybackWeeks > WORTHWHILE_MONTHS * WEEKS_PER_MONTH ? ['This takes more than 3 years to pay for itself.'] : []),
+      ...(surplusPercent >= 10 ? [`About ${surplusPercent}% of the harvest is more than you buy now. We do not count it as savings, so plan to share or sell it.`] : []),
       ...(slots ? [`${slots} plant ${slots > 1 ? 'slots are' : 'slot is'} spare, because more plants there would not save you money.`] : []),
       ...(litres >= HEAVY_WATER_LITRES ? [`The water alone weighs about ${litres} kg when full. Check with your building that the balcony can take it.`] : []),
       ...(demand.assumed ? ['Based on typical vegetables until you tell us what you buy.'] : []),
@@ -439,18 +596,30 @@ const EMPTY = {
  */
 export function designFarmlet(balcony: BalconyProfile, consume: PlannerHousehold, ask: DesignConstraints = {}): FarmletDesign {
   const brief = readBrief(balcony, consume, ask);
-  const { candidates, fitted } = search(createSpace(balcony, ask.extraKeepOutZones), brief);
-  if (!candidates.length) {
-    const status = fitted ? 'no_light' : 'no_space';
-    return { status, message: EMPTY[status], plans: [] };
-  }
+  const space = createSpace(balcony, ask.extraKeepOutZones);
+  const { candidates, fitted } = search(space, brief);
+  const { plans: filled, hitUnitLimit } = fill(space, brief);
+  if (!candidates.length && !filled.length && !fitted) return { status: 'no_space', message: EMPTY.no_space, plans: [] };
 
-  const inBudget = candidates.filter((plan) => !(brief.budget > 0) || plan.setupInr <= brief.budget);
-  const finish = (chosen: { goal: DesignPriority; plan: Candidate }[], unlimited?: Candidate) => {
-    const ids = assignIds(chosen);
-    return chosen.map(({ goal, plan }, i) => write(plan, ids[i], goal, balcony, brief, unlimited));
+  const within = (plans: Candidate[]) => {
+    const affordable = plans.filter((plan) => !(brief.budget > 0) || plan.setupInr <= brief.budget);
+    const quick = affordable.filter((plan) => !brief.careMinutes || plan.careMinutes <= brief.careMinutes);
+    return quick.length ? quick : affordable;
   };
-  if (!inBudget.length) {
+  const full = within(filled);
+  // With little care time, a unit left partly empty can hold more plants than a smaller full one.
+  const most = Math.max(0, ...full.map(({ plants }) => plants));
+  const fullest = pickFullest([...full, ...within(candidates).filter(({ plants }) => plants > most)]);
+  const usableSqFt = usableFloorSqFt(space);
+  const finish = (chosen: { goal: DesignPriority; plan: Candidate }[], limit = '') => {
+    const ids = assignIds(chosen);
+    const unlimited = pickBest(candidates, SCORE.most_savings);
+    return chosen.map(({ goal, plan }, i) => write(plan, ids[i], goal, balcony, brief, unlimited, usableSqFt, limit));
+  };
+
+  const usable = within(candidates);
+  if (!usable.length && !fullest) {
+    if (!candidates.length) return { status: 'no_light', message: EMPTY.no_light, plans: [] };
     const saving = candidates.filter(({ netInr }) => netInr > 0);
     const plan = (saving.length ? saving : candidates).reduce((a, b) => (b.setupInr < a.setupInr ? b : a));
     return {
@@ -459,12 +628,14 @@ export function designFarmlet(balcony: BalconyProfile, consume: PlannerHousehold
     };
   }
 
-  const inTime = inBudget.filter((plan) => !brief.careMinutes || plan.careMinutes <= brief.careMinutes);
-  const usable = inTime.length ? inTime : inBudget;
+  const limit = fullest ? whatStopsMore(space, brief, fullest, hitUnitLimit) : '';
   const saving = usable.filter(({ netInr }) => netInr > 0);
   if (!saving.length) {
-    const plan = pickBest(usable, ({ netInr }) => netInr)!;
-    return { status: 'no_saving', message: 'Plants can grow here, but they would cost more to run than they save.', plans: finish([{ goal: 'lowest_cost', plan }]) };
+    const plan = fullest ?? pickBest(usable, ({ netInr }) => netInr)!;
+    return {
+      status: 'no_saving', message: 'Plants can grow here, but they would cost more to run than they save.',
+      plans: finish([{ goal: fullest ? 'most_plants' : 'lowest_cost', plan }], limit),
+    };
   }
 
   const bestNet = pickBest(saving, SCORE.most_savings)!;
@@ -473,15 +644,27 @@ export function designFarmlet(balcony: BalconyProfile, consume: PlannerHousehold
   const chosen: { goal: DesignPriority; plan: Candidate }[] = [];
   for (const goal of GOALS[brief.priority].order) {
     if (chosen.length === 3) break;
-    // A slow-paying plan can save more a month, so never show one beside "Most Savings".
-    const pool = goal === 'most_savings' || (goal === 'most_food' && goal === brief.priority) ? saving : useful;
-    const plan = pickBest(pool, SCORE[goal])!;
+    // Most food means most of what they buy, whichever way the plan was made.
+    const plan = goal === 'most_plants' ? fullest
+      : pickBest(goal === 'most_savings' ? saving : goal === 'most_food' ? [...saving, ...within(filled)] : useful, SCORE[goal]);
+    if (!plan) continue;
     const same = chosen.some((other) => describe(other.plan.kits) === describe(plan.kits));
     const outdone = goal === 'most_savings' && chosen.some((other) => other.plan.netInr > plan.netInr);
     if (!same && !outdone) chosen.push({ goal, plan });
   }
-  const unlimited = pickBest(candidates, SCORE.most_savings);
-  return { status: 'ok', message: '', plans: finish(chosen, unlimited) };
+  return { status: 'ok', message: '', plans: finish(chosen, limit) };
+}
+
+/** Says in one sentence why the fullest plan holds no more plants. */
+function whatStopsMore(space: Space, brief: Brief, fullest: Candidate, hitUnitLimit: boolean): string {
+  const without = (change: Partial<Brief>) => pickFullest(fill(space, { ...brief, ...change }).plans);
+  const richer = brief.budget > 0 ? without({ budget: 0 }) : undefined;
+  const easier = brief.careMinutes ? without({ careMinutes: 0 }) : undefined;
+  const gain = (plan?: Candidate) => (plan && plan.plants > fullest.plants * 1.05 ? plan.plants : 0);
+  if (richer && gain(richer) >= gain(easier) && gain(richer)) return `The budget of ${inr(brief.budget)} stops it there: ${richer.plants} plants would fit for ${inr(richer.setupInr)}.`;
+  if (easier && gain(easier)) return `The ${brief.careMinutes} minutes a day you have stop it there: ${easier.plants} plants would need about ${easier.careMinutes}.`;
+  if (hitUnitLimit) return `We stop at ${MAX_FILL_UNITS} units, which is far more than one family can look after.`;
+  return 'The rest is the 2 ft path, or gaps too small or too dark for another unit.';
 }
 
 export const generateFarmletPlans = (balcony: BalconyProfile, consume: PlannerHousehold, ask?: DesignConstraints): PlannedFarmlet[] =>
