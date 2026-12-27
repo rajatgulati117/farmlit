@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CROP_LIST, CROPS, isCropId } from '@/data/crops';
+import type { BalconyProfile, Obstruction } from '@/types/contracts';
+import { CROP_EXTRAS, CROP_LIST, CROPS, isCropId, type CropId } from '@/data/crops';
 import { MOCK_BALCONY_PROFILE as balcony, MOCK_HOUSEHOLD_PROFILE as household } from '@/types/fixtures';
 import { recommendPlan } from './advice';
 import { generateCareSchedule } from './care';
-import { generateFarmletPlans, NEVER_PAYS_BACK_WEEKS } from './plans';
+import { designFarmlet, generateFarmletPlans, NEVER_PAYS_BACK_WEEKS } from './plans';
+import type { PlannedFarmlet } from './types';
 
 const plans = generateFarmletPlans(balcony, household);
 
@@ -16,12 +18,108 @@ test('crop database has 16 well-formed crops', () => {
   }
 });
 
-test('three plans, in the price bands from the brief', () => {
-  assert.deepEqual(plans.map((p) => p.id), ['budget_diy', 'vertical_tower', 'automated_nft']);
-  const [a, b, c] = plans.map((p) => p.economics.setupCostInr);
-  assert.ok(a >= 1500 && a <= 2200, `A ${a}`);
-  assert.ok(b >= 3500 && b <= 4800, `B ${b}`);
-  assert.ok(c >= 6500 && c <= 9000, `C ${c}`);
+const roomy = { ...household, monthlyBudgetCapInr: 0 };
+const open = (length: number, width: number, extra: Partial<BalconyProfile> = {}): BalconyProfile =>
+  ({ ...balcony, dimensionsFt: { length, width, height: 9 }, obstructions: [], ...extra });
+const eats = (times: number) => ({
+  ...roomy, items: household.items.map((item) => ({ ...item, weeklyGrams: item.weeklyGrams * times, weeklySpendInr: item.weeklySpendInr! * times })),
+});
+
+test('crops that share a feed group can share a tank', () => {
+  for (const group of ['mild', 'medium']) {
+    const crops = CROP_LIST.filter(({ id }) => CROP_EXTRAS[id as CropId].feedGroup === group);
+    for (const key of ['ecRange', 'phRange'] as const) {
+      assert.ok(Math.max(...crops.map((c) => c[key][0])) <= Math.min(...crops.map((c) => c[key][1])), `${group} ${key}`);
+    }
+  }
+  for (const plan of generateFarmletPlans(open(16, 6), eats(2))) {
+    assert.equal(plan.tanks.length, plan.structures.length);
+    for (const { ecRange, phRange, structureId } of plan.tanks) {
+      assert.ok(ecRange[0] <= ecRange[1] && phRange[0] <= phRange[1], structureId);
+    }
+  }
+});
+
+test('plans grow with the family, and with the balcony when the family needs it', () => {
+  const saved = (b: BalconyProfile, h: typeof roomy) => generateFarmletPlans(b, h)[0].economics.monthlyNetSavingsInr;
+  assert.ok(saved(open(16, 6), eats(3)) > saved(open(16, 6), roomy) * 1.5);
+  assert.ok(saved(open(16, 6), eats(3)) > saved(open(5, 3), eats(3)));
+});
+
+test('budget is a hard limit, and an impossible one is explained', () => {
+  for (const budget of [1000, 2000, 5000, 10_000]) {
+    const { status, plans: found } = designFarmlet(balcony, { ...household, monthlyBudgetCapInr: budget });
+    assert.equal(status, 'ok');
+    for (const plan of found) assert.ok(plan.economics.setupCostInr <= budget, `${budget}: ${plan.economics.setupCostInr}`);
+  }
+  const broke = designFarmlet(balcony, { ...household, monthlyBudgetCapInr: 300 });
+  assert.equal(broke.status, 'over_budget');
+  assert.equal(broke.plans.length, 1);
+  assert.match(broke.message, /300/);
+});
+
+test('the plan called Most Savings saves the most, and ids are unique', () => {
+  for (const h of [household, roomy, eats(2)]) {
+    const found = generateFarmletPlans(balcony, h);
+    assert.equal(found[0].goal, 'most_savings');
+    assert.equal(new Set(found.map(({ id }) => id)).size, found.length);
+    assert.ok(found.every((p) => p.economics.monthlyNetSavingsInr <= found[0].economics.monthlyNetSavingsInr));
+  }
+});
+
+/** Independent of layout.ts: can a 2 ft square slide from the door to beside every unit? */
+function walkable(b: BalconyProfile, plan: PlannedFarmlet, door: { x: number; z: number }): boolean {
+  const { length, width } = b.dimensionsFt;
+  const boxes = plan.structures.map(({ positionFt: p, sizeFt: s }) => [p.x - s.width / 2, p.x + s.width / 2, p.z - s.depth / 2, p.z + s.depth / 2]);
+  const clear = (x: number, z: number) => x >= 1 && x <= length - 1 && z >= 1 && z <= width - 1 &&
+    boxes.every(([x0, x1, z0, z1]) => x + 1 <= x0 + 1e-6 || x - 1 >= x1 - 1e-6 || z + 1 <= z0 + 1e-6 || z - 1 >= z1 - 1e-6);
+  const seen = new Set<string>();
+  const queue = [door];
+  while (queue.length) {
+    const { x, z } = queue.pop()!;
+    if (seen.has(`${x},${z}`) || !clear(x, z)) continue;
+    seen.add(`${x},${z}`);
+    queue.push({ x: x + 0.25, z }, { x: x - 0.25, z }, { x, z: z + 0.25 }, { x, z: z - 0.25 });
+  }
+  const stood = [...seen].map((key) => key.split(',').map(Number));
+  return boxes.every(([x0, x1, z0, z1]) => stood.some(([x, z]) =>
+    Math.max(x0 - x, x - x1, 0) <= 3 && Math.max(z0 - z, z - z1, 0) <= 3));
+}
+
+test('a 2 ft walkway always reaches every unit', () => {
+  for (const [length, width] of [[5, 3], [8, 4], [10, 3], [12, 5], [4, 9], [24, 8]]) {
+    const b = open(length, width);
+    for (const plan of generateFarmletPlans(b, eats(2))) assert.ok(walkable(b, plan, { x: length / 2, z: 1 }), `${length}x${width} ${plan.tagline}`);
+  }
+  assert.equal(designFarmlet(open(8, 1.8), household).status, 'no_space');
+});
+
+test('low beams, AC air and requested empty areas are respected', () => {
+  const bounds = { x: 0, z: 0, width: 1, depth: 1 };
+  const under = (from: number) => generateFarmletPlans(
+    { ...open(8, 4), obstructions: [{ type: 'protrusion', label: 'Beam', bounds, heightFt: { from, to: 9 } } as Obstruction] }, roomy);
+  assert.ok(under(7).some((p) => p.structures.some(({ systemType }) => systemType === 'vertical_tower')));
+  // A beam at 4 ft is too low for a tower or a fruiting plant, and to walk under.
+  assert.deepEqual(under(4), []);
+  for (const plan of generateFarmletPlans(balcony, roomy)) {
+    const ac = balcony.obstructions.find(({ type }) => type === 'ac_unit')!.bounds;
+    for (const { positionFt: p, sizeFt: s } of plan.structures) {
+      assert.ok(p.x - s.width / 2 >= (ac.x + ac.width) * 8 - 0.01 || p.z - s.depth / 2 >= (ac.z + ac.depth) * 4 + 2 - 0.01, 'in the AC air');
+    }
+  }
+  const zone = { label: 'Left', bounds: { x: 0, z: 0, width: 0.4, depth: 1 } };
+  for (const plan of generateFarmletPlans(open(8, 4), roomy, { extraKeepOutZones: [zone] })) {
+    for (const { positionFt: p, sizeFt: s } of plan.structures) assert.ok(p.x - s.width / 2 >= 3.2 - 0.01);
+  }
+});
+
+test('a rail along a side wall keeps its plants inside its footprint', () => {
+  const plan = generateFarmletPlans(open(3.6, 12), roomy, { avoidSystems: ['vertical_tower', 'dwc', 'dutch_bucket'] })[0];
+  const [rail] = plan.structures;
+  assert.equal(rail.rotationYDeg, 90);
+  for (const { positionFt: p } of plan.placements) {
+    assert.ok(Math.abs(p.x - rail.positionFt.x) <= rail.sizeFt.width / 2 && Math.abs(p.z - rail.positionFt.z) <= rail.sizeFt.depth / 2);
+  }
 });
 
 test('structures stay inside the balcony, clear of obstructions and each other', () => {
@@ -66,13 +164,13 @@ test('fruiting crops only go in buckets', () => {
 
 test('hard balconies: dark, tiny, unpowered, or with no interview yet', () => {
   const dark = { ...balcony, avgDailySunHours: 1, sunZones: balcony.sunZones.map((z) => ({ ...z, estimatedSunHours: 1, exposure: 'low' as const })) };
-  assert.deepEqual(generateFarmletPlans(dark, household), []);
-  const tiny = { ...balcony, dimensionsFt: { length: 2.5, width: 2, height: 9 }, obstructions: [] };
-  assert.ok(!generateFarmletPlans(tiny, household).some((p) => p.id === 'automated_nft'));
-  const [crate] = generateFarmletPlans({ ...balcony, hasPowerOutletNearby: false }, household);
-  assert.equal(crate.plumbing.airPump, undefined);
+  assert.equal(designFarmlet(dark, household).status, 'no_light');
+  for (const plan of generateFarmletPlans({ ...balcony, hasPowerOutletNearby: false }, household)) {
+    assert.ok(!plan.plumbing.airPump && !plan.plumbing.waterPump);
+    assert.ok(plan.structures.every(({ pumpSpec }) => pumpSpec.watts === 0));
+  }
   const early = generateFarmletPlans(balcony, { ...household, items: [] });
-  assert.equal(early.length, 3);
+  assert.ok(early.length > 0);
   assert.ok(early.every((p) => p.warnings.some((w) => w.startsWith('Based on typical'))));
   assert.doesNotThrow(() => JSON.stringify(early));
 });
@@ -110,18 +208,18 @@ test('a crop they ask for is planted where it can grow, and explained where it c
   for (const wanted of ['bok_choy', 'brinjal', 'strawberry', 'chaulai', 'capsicum']) {
     for (const plan of generateFarmletPlans(balcony, { ...household, wantsToGrow: [wanted] })) {
       const planted = plan.placements.some(({ cropId }) => cropId === wanted);
-      const explained = plan.warnings.some((line) => line.includes('no suitable spot'));
+      const explained = plan.warnings.some((line) => line.startsWith('There is no suitable spot'));
       assert.ok(planted !== explained, `${wanted} in ${plan.id}`);
     }
   }
 });
 
-test('experience and time change the recommendation', () => {
-  const rich = { ...household, monthlyBudgetCapInr: 50_000 };
-  assert.notEqual(recommendPlan(plans, { ...rich, experienceLevel: 'beginner' })?.primarySystem, 'nft');
-  const quickest = Math.min(...plans.map((plan) => plan.careMinutesPerDay));
-  const pick = recommendPlan(plans, { ...rich, experienceLevel: 'experienced', careMinutesPerDay: quickest });
-  assert.equal(pick?.careMinutesPerDay, quickest);
-  const [plan] = generateFarmletPlans(balcony, { ...household, careMinutesPerDay: 1 });
-  assert.ok(plan.warnings.some((line) => line.includes('minutes a day')));
+test('experience and care time shape the plans', () => {
+  for (const plan of generateFarmletPlans(open(16, 6), { ...eats(3), experienceLevel: 'beginner' })) {
+    assert.ok(plan.structures.every(({ systemType }) => systemType !== 'nft'));
+  }
+  for (const plan of generateFarmletPlans(balcony, { ...roomy, careMinutesPerDay: 9 })) assert.ok(plan.careMinutesPerDay <= 9);
+  const [rushed] = generateFarmletPlans(balcony, { ...household, careMinutesPerDay: 1 });
+  assert.ok(rushed.warnings.some((line) => line.includes('minutes a day')));
+  assert.equal(recommendPlan(plans), plans[0]);
 });

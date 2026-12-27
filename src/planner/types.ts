@@ -1,33 +1,89 @@
 /**
- * Planner additions approved by Raj on 2026-12-25 (see SYNC_LOG.md), kept here
- * until Antigravity applies them to `contracts.ts`. Purely additive: every
+ * Planner additions to the shared contract, kept here until Antigravity applies
+ * them to `contracts.ts` (see SYNC_LOG.md). Purely additive: every
  * PlannedFarmlet is a valid FarmletPlan.
  */
-import type { FarmletPlan, HouseholdConsumeProfile } from '@/types/contracts';
+import type { FarmletPlan, HouseholdConsumeProfile, HydroStructure3D, HydroSystemType } from '@/types/contracts';
+import type { FeedGroup } from '@/data/crops';
 
 export interface Vec3Ft { x: number; y: number; z: number }
 
 export interface PlumbingLayout {
+  /** The main tank. `tanks` on the plan lists all of them. */
   reservoir: {
     positionFt: Vec3Ft;
     sizeFt: { width: number; height: number; depth: number };
     liters: number;
   };
-  /** Absent for DWC crates, which have no water pump */
+  /** The main water pump. Absent when nothing in the plan needs one. */
   waterPump?: { positionFt: Vec3Ft; modelLabel: string; gph: number; watts: number; timerSchedule: string };
   airPump?: { positionFt: Vec3Ft; modelLabel: string; litersPerMin: number; watts: number };
   tubes: { id: string; role: 'supply' | 'return' | 'air'; diameterMm: number; pathFt: Vec3Ft[] }[];
 }
 
+export type DesignPriority = 'most_savings' | 'lowest_cost' | 'least_work' | 'most_food';
+
+/** Same 0..1 floor fractions as Obstruction.bounds */
+export interface KeepOutZone {
+  label: string;
+  bounds: { x: number; z: number; width: number; depth: number };
+}
+
+/** What a redesign request changes. Leave a field out to keep what the family already said. */
+export interface DesignConstraints {
+  priority?: DesignPriority;
+  budgetCapInr?: number;
+  extraKeepOutZones?: KeepOutZone[];
+  preferCrops?: string[];
+  avoidCrops?: string[];
+  avoidSystems?: HydroSystemType[];
+  /** One or two sentences to show or read back to the family */
+  explanation?: string;
+}
+
+/** Every tank is mixed separately, so crops only share one if their feed ranges meet. */
+export interface TankPlan {
+  structureId: string;
+  liters: number;
+  feed: FeedGroup;
+  ecRange: [number, number];
+  phRange: [number, number];
+  cropIds: string[];
+}
+
+export interface PlannedStructure extends HydroStructure3D {
+  /** 90 when it runs along a side wall. `sizeFt` is already the turned footprint. */
+  rotationYDeg?: 0 | 90;
+}
+
 export interface PlannedFarmlet extends FarmletPlan {
+  structures: PlannedStructure[];
+  /** What this plan is the best at. `id` is only a stable slot name. */
+  goal: DesignPriority;
   plumbing: PlumbingLayout;
+  tanks: TankPlan[];
   /** Estimated hands-on minutes on a normal day. Our own estimate, not measured. */
   careMinutesPerDay: number;
   /** Things the user should know before choosing, such as low sun or no socket */
   warnings: string[];
+  /** Why the plan looks the way it does */
+  reasons: string[];
   /** Estimated monthly harvest per crop, and how much of it replaces shopping */
   harvest: { cropId: string; pods: number; monthlyGrams: number; usedGrams: number; monthlySavingsInr: number }[];
 }
+
+export type DesignStatus =
+  | 'ok'
+  /** Nothing fits the budget; `plans` holds only the cheapest one */
+  | 'over_budget'
+  /** Something grows, but no design saves more than it costs to run */
+  | 'no_saving'
+  /** Equipment does not fit while keeping doors and a walkway clear */
+  | 'no_space'
+  /** There is space, but too little sun for anything they want */
+  | 'no_light';
+
+export interface FarmletDesign { status: DesignStatus; message: string; plans: PlannedFarmlet[] }
 
 /** Answers from the live interview. Optional, so any HouseholdConsumeProfile still works. */
 export interface FarmPreferences {

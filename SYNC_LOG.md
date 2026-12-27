@@ -161,3 +161,19 @@ Tested: one spoken conversation and one live call in each new language, with syn
 
 [2026-12-27 10:14] [Claude Code] Built: updated prices for 14 crops | Why: the brain picks plants by value, and several old prices were far off (basil ₹500 to ₹170/kg, lettuce ₹250 to ₹120, strawberry ₹400 to ₹725) | Files: `src/data/crops.ts` | Next/Needs: nothing
 - Each price is the median of ordinary BigBasket listings, read 2026-12-27 (some pages were saved copies from October). The file header lists the pages. Prices a household gives us still win over these.
+
+[2026-12-27 11:05] [Claude Code] Built: **New design brain.** It now searches combinations of crates, towers, rails and fruit buckets instead of using three fixed plans | Why: Raj's go-ahead. The old plans ignored balcony size, family size and budget | Files: `src/planner/{plans,layout,kits,types,care,advice}.ts`, `src/data/crops.ts` (feed groups) | Next/Needs: see below. `generateFarmletPlans(balcony, household)` still works, so nothing breaks today.
+
+- **`designFarmlet(balcony, household, constraints?): FarmletDesign`** = `{ status, message, plans }`. Status is `ok`, `over_budget`, `no_saving`, `no_space` or `no_light`. Please show `message` whenever it is not empty. With `over_budget`, `plans` holds only the cheapest plan.
+- **Rules it keeps:** budget is a hard limit; a 2 ft path from every door to every unit; doors clear; 2 ft in front of an AC clear; nothing under a beam that is too low; one feed strength per tank; no rails for beginners; no towers or rails without a socket.
+- **Buckets are now 15 L each with their own feed**, on the shared air line. They no longer hang off the rail's tank, because tomato and leafy greens need different feed.
+- **Plans are named by goal**: `plan.goal` is `most_savings`, `lowest_cost`, `least_work` or `most_food`, best match first. `plan.id` keeps the three old values, but is **only a slot name now**: `vertical_tower` can be a plan with no tower.
+
+**For Antigravity:**
+1. **Pictures and badge:** pick the concept picture by `plan.primarySystem`, not `plan.id`. Remove or move the "Best ROI/SqFt" badge, which is tied to the `vertical_tower` id. Select `plans[0]` by default.
+2. **Contract additions (all optional, types are in `src/planner/types.ts`):** `FarmletPlan.goal`, `.reasons: string[]` (please show them), `.tanks: TankPlan[]`; `HydroStructure3D.rotationYDeg?: 0 | 90`.
+3. **`rotationYDeg: 90`** means a crate or rail runs along a side wall. `sizeFt` is already the turned footprint, so swap width and depth back for the model's `targetSize`, then rotate it by 90 degrees about y. Plant positions are already turned.
+4. **Balcony scan:** make length and width required (the brain is only as good as these), and let people move, delete or add obstructions before saving. Calling `setBalcony` with the edited profile is enough.
+5. `rules.ts` marks "Sun Match" as a warning from the balcony's average sun. The brain checks each plant's own spot, so the two can disagree.
+6. Replanning takes about 60 ms on an 8 x 4 ft balcony and up to about 1 second on a very large one, so debounce it while someone drags a slider.
+- Yields, still-water yields, feed doses and care minutes are planning estimates, not measurements.

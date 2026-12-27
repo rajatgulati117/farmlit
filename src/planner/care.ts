@@ -1,9 +1,18 @@
 /** Turns a plan into dated tasks, with a short script for Bulbul on each one. */
 import type { CareSchedule, CareTask, CropSpec, FarmletPlan, LanguagePreference } from '@/types/contracts';
-import { CROP_EXTRAS, CROPS, isCropId } from '@/data/crops';
+import { CROP_EXTRAS, CROPS, isCropId, type FeedGroup } from '@/data/crops';
+import type { TankPlan } from './types';
 
-/** Per litre, of Part A and of Part B, once plants are established */
-export const FULL_DOSE_ML_PER_LITRE = 5;
+/**
+ * Per litre, of Part A and of Part B, once plants are established. Estimates,
+ * taking 5 ml per litre as about EC 2; the bottle's own chart comes first.
+ */
+const FULL_DOSE_ML_PER_LITRE: Record<FeedGroup, number> = { mild: 3.5, medium: 5, strong: 6 };
+const FEED_NAMES: Record<FeedGroup, Script> = {
+  mild: { en: 'Mild tanks', hi: 'हल्की खुराक वाले टैंक', hinglish: 'mild feed वाले tank' },
+  medium: { en: 'Leafy tanks', hi: 'पत्तेदार सब्ज़ी वाले टैंक', hinglish: 'leafy tank' },
+  strong: { en: 'Fruit buckets', hi: 'फल वाली बाल्टियाँ', hinglish: 'fruit वाली buckets' },
+};
 const SOLUTION_CHANGE_DAYS = 21;
 
 type Script = Record<LanguagePreference, string>;
@@ -20,22 +29,47 @@ function sharedRange(ranges: [number, number][]): [number, number] {
 const names = (crops: CropSpec[], language: LanguagePreference): string =>
   crops.map((crop) => (language === 'en' ? crop.name.replace(/\s*\(.*\)/, '') : crop.hindiName)).join(', ');
 
-export function generateCareSchedule(plan: FarmletPlan, language: LanguagePreference = 'hinglish'): CareSchedule {
+interface FeedMix { feed: FeedGroup; tanks: number; liters: number; fullMl: number; halfMl: number; ec: string; ph: string }
+
+/** Tanks with the same feed are mixed the same way, so they share one line of instructions. */
+function feedMixes(plan: FarmletPlan & { tanks?: TankPlan[] }, crops: CropSpec[]): FeedMix[] {
+  const tanks = plan.tanks ?? plan.structures.filter((s) => s.reservoirLiters > 0).map((s) => ({
+    liters: s.reservoirLiters, feed: 'medium' as const, cropIds: crops.map(({ id }) => id),
+  }));
+  return (['mild', 'medium', 'strong'] as const).flatMap((feed) => {
+    const same = tanks.filter((tank) => tank.feed === feed);
+    if (!same.length) return [];
+    const liters = same.reduce((sum, tank) => sum + tank.liters, 0);
+    const grown = crops.filter(({ id }) => same.some((tank) => tank.cropIds.includes(id)));
+    const fullMl = Math.round(liters * FULL_DOSE_ML_PER_LITRE[feed]);
+    return [{
+      feed, tanks: same.length, liters, fullMl, halfMl: Math.round(fullMl / 2),
+      ec: sharedRange(grown.map((crop) => crop.ecRange)).join('–'), ph: sharedRange(grown.map((crop) => crop.phRange)).join('–'),
+    }];
+  });
+}
+
+export function generateCareSchedule(plan: FarmletPlan & { tanks?: TankPlan[] }, language: LanguagePreference = 'hinglish'): CareSchedule {
   const crops = [...new Set(plan.placements.map(({ cropId }) => cropId))].filter(isCropId).map((id) => CROPS[id]);
   if (!crops.length) return { planId: plan.id, totalWeeks: 0, tasks: [] };
 
   const slowest = Math.max(...crops.map((crop) => crop.daysToFirstHarvest));
   const totalWeeks = Math.min(13, Math.max(6, Math.ceil((slowest + 7) / 7)));
   const lastDay = totalWeeks * 7;
-  const litres = plan.structures.reduce((sum, s) => sum + s.reservoirLiters, 0);
-  const fullMl = Math.round(litres * FULL_DOSE_ML_PER_LITRE);
-  const halfMl = Math.round(fullMl / 2);
-  const tanks = plan.structures.filter((s) => s.reservoirLiters > 0).length;
-  const split = tanks > 1 ? ` Split it equally between the ${tanks} crates.` : '';
-  const [ecLow, ecHigh] = sharedRange(crops.map((crop) => crop.ecRange));
-  const [phLow, phHigh] = sharedRange(crops.map((crop) => crop.phRange));
+  const mixes = feedMixes(plan, crops);
+  const litres = mixes.reduce((sum, mix) => sum + mix.liters, 0);
   const pump = plan.structures.map((s) => s.pumpSpec).find((spec) => spec.watts > 0);
   const waterPump = pump && pump.gph > 0 ? pump : undefined;
+
+  const oneMix = mixes.length === 1;
+  /** One clause per feed strength, naming the tanks only when there is more than one strength */
+  const perFeed = (line: (mix: FeedMix) => string, spoken: LanguagePreference = 'en', joiner = '. ') =>
+    mixes.map((mix) => (oneMix ? line(mix) : `${FEED_NAMES[mix.feed][spoken]}: ${line(mix)}`)).join(joiner);
+  const split = (mix: FeedMix) => (mix.tanks > 1 ? `, shared equally between ${mix.tanks} tanks` : '');
+  const total = (key: 'fullMl' | 'halfMl') => mixes.reduce((sum, mix) => sum + mix[key], 0);
+  const more = (mix: FeedMix) => mix.fullMl - mix.halfMl;
+  const phText = perFeed((mix) => mix.ph, 'en', '; ');
+  const ecText = perFeed((mix) => mix.ec, 'en', '; ');
 
   const tasks: CareTask[] = [];
   const add = (
@@ -79,39 +113,39 @@ export function generateCareSchedule(plan: FarmletPlan, language: LanguagePrefer
       hi: 'हर प्लग में सबसे मज़बूत पौधा रखिए और बाकी काट दीजिए। खाली प्लग में फिर से बीज लगाइए।',
       hinglish: 'हर plug में सबसे strong पौधा रखिए और बाकी काट दीजिए। खाली plugs में फिर से seeds लगाइए।',
     }, 15);
-  add(14, 'transplant', `Transplant with half-strength feed (${halfMl} ml A + ${halfMl} ml B)`, 'nutrients',
-    `Fill to ${litres} L. Stir in ${halfMl} ml of Part A, then ${halfMl} ml of Part B; never mix the two undiluted.${split} Adjust pH to ${phLow}–${phHigh}, then move the seedlings in.`,
+  add(14, 'transplant', `Transplant with half-strength feed (${total('halfMl')} ml A + ${total('halfMl')} ml B)`, 'nutrients',
+    `Fill the tanks (${litres} L in all). Stir in Part A first, then Part B; never mix the two undiluted. ${perFeed((mix) => `${mix.halfMl} ml of each for ${mix.liters} L${split(mix)}, pH ${mix.ph}`)}. Then move the seedlings in.`,
     {
-      en: `Fill ${litres} litres of water. Add ${halfMl} millilitres of Part A, stir, then ${halfMl} of Part B. Now move the seedlings in.`,
-      hi: `${litres} लीटर पानी भरिए। पहले ${halfMl} मिलीलीटर पार्ट A मिलाइए, फिर ${halfMl} मिलीलीटर पार्ट B। अब पौधे लगाइए।`,
-      hinglish: `${litres} लीटर पानी भरिए। पहले ${halfMl} ml Part A mix कीजिए, फिर ${halfMl} ml Part B। अब पौधे लगाइए।`,
+      en: `Fill the tanks. Stir in Part A first, then the same amount of Part B. ${perFeed((mix) => `${mix.halfMl} millilitres of each`, 'en')}. Now move the seedlings in.`,
+      hi: `टैंक में पानी भरिए। पहले पार्ट A मिलाइए, फिर उतना ही पार्ट B। ${perFeed((mix) => `दोनों ${mix.halfMl} मिलीलीटर`, 'hi', '। ')}। अब पौधे लगाइए।`,
+      hinglish: `Tank में पानी भरिए। पहले Part A mix कीजिए, फिर उतना ही Part B। ${perFeed((mix) => `दोनों ${mix.halfMl} ml`, 'hinglish', '। ')}। अब पौधे लगाइए।`,
     }, 40);
-  add(21, 'full-dose', `Move to full-strength feed (add ${fullMl - halfMl} ml A + ${fullMl - halfMl} ml B)`, 'nutrients',
-    `Add another ${fullMl - halfMl} ml of Part A, stir, then ${fullMl - halfMl} ml of Part B.${split} Target EC ${ecLow}–${ecHigh}.`,
+  add(21, 'full-dose', 'Move to full-strength feed', 'nutrients',
+    `Add more Part A, stir, then the same of Part B. ${perFeed((mix) => `${more(mix)} ml of each${split(mix)}, target EC ${mix.ec}`)}.`,
     {
-      en: `The plants are ready for full feed. Add ${fullMl - halfMl} millilitres of Part A, stir, then the same of Part B.`,
-      hi: `अब पौधों को पूरी खुराक चाहिए। ${fullMl - halfMl} मिलीलीटर पार्ट A मिलाइए, फिर उतना ही पार्ट B।`,
-      hinglish: `अब पौधों को full dose चाहिए। ${fullMl - halfMl} ml Part A mix कीजिए, फिर उतना ही Part B।`,
+      en: `The plants are ready for full feed. Add Part A, stir, then the same of Part B. ${perFeed((mix) => `${more(mix)} millilitres of each`, 'en')}.`,
+      hi: `अब पौधों को पूरी खुराक चाहिए। पार्ट A मिलाइए, फिर उतना ही पार्ट B। ${perFeed((mix) => `दोनों ${more(mix)} मिलीलीटर`, 'hi', '। ')}।`,
+      hinglish: `अब पौधों को full dose चाहिए। Part A mix कीजिए, फिर उतना ही Part B। ${perFeed((mix) => `दोनों ${more(mix)} ml`, 'hinglish', '। ')}।`,
     }, 10);
 
   for (let week = 3; week <= totalWeeks; week++) {
     for (const offset of [3, 6]) {
-      add((week - 1) * 7 + offset, 'check', `Check water, pH and EC (pH ${phLow}–${phHigh}, EC ${ecLow}–${ecHigh})`, 'water_ph_ec',
-        `Top up with plain water to the mark. Keep pH at ${phLow}–${phHigh}. If you have a meter, keep EC at ${ecLow}–${ecHigh} mS/cm: add water if it is high, A+B if it is low.`,
+      add((week - 1) * 7 + offset, 'check', oneMix ? `Check water, pH and EC (pH ${phText}, EC ${ecText})` : 'Check water, pH and EC in every tank', 'water_ph_ec',
+        `Top up with plain water to the mark${mixes.some(({ feed }) => feed === 'strong') ? '. Fruit buckets drink the most, so look at them every day or two' : ''}. Right pH: ${phText}. Right EC in mS/cm, if you have a meter: ${ecText}. Add water if EC is high, A+B if it is low.`,
         {
-          en: `Top up the water and check the pH. It should be between ${phLow} and ${phHigh}.`,
-          hi: `पानी का स्तर पूरा कीजिए और pH जाँचिए। यह ${phLow} से ${phHigh} के बीच होना चाहिए।`,
-          hinglish: `पानी top up कीजिए और pH check कीजिए। ये ${phLow} से ${phHigh} के बीच होना चाहिए।`,
+          en: `Top up the water and check the pH. The right range: ${perFeed((mix) => mix.ph.replace('–', ' to '), 'en', ', ')}.`,
+          hi: `पानी का स्तर पूरा कीजिए और pH जाँचिए। ${perFeed((mix) => `${mix.ph.replace('–', ' से ')} के बीच`, 'hi', ', ')} होना चाहिए।`,
+          hinglish: `पानी top up कीजिए और pH check कीजिए। ${perFeed((mix) => `${mix.ph.replace('–', ' से ')} के बीच`, 'hinglish', ', ')} होना चाहिए।`,
         }, 8);
     }
   }
   for (let day = 14 + SOLUTION_CHANGE_DAYS + 7; day <= lastDay; day += SOLUTION_CHANGE_DAYS) {
-    add(day, 'change', `Change the nutrient solution (${litres} L, ${fullMl} ml A + ${fullMl} ml B)`, 'nutrients',
-      `Pour the old solution on your potted plants. Refill ${litres} L with ${fullMl} ml of Part A, stir, then ${fullMl} ml of Part B.${split}`,
+    add(day, 'change', `Change the nutrient solution (${litres} L, ${total('fullMl')} ml A + ${total('fullMl')} ml B)`, 'nutrients',
+      `Pour the old solution on your potted plants. Refill, stir in Part A, then Part B. ${perFeed((mix) => `${mix.fullMl} ml of each for ${mix.liters} L${split(mix)}`)}.`,
       {
-        en: `Time for fresh solution. Refill ${litres} litres with ${fullMl} millilitres each of Part A and Part B. Give the old water to your potted plants.`,
-        hi: `आज घोल बदलना है। ${litres} लीटर पानी में ${fullMl} मिलीलीटर पार्ट A और उतना ही पार्ट B मिलाइए। पुराना पानी गमलों में डाल दीजिए।`,
-        hinglish: `आज nutrient solution change करना है। ${litres} लीटर पानी में ${fullMl} ml Part A और ${fullMl} ml Part B mix कीजिए। पुराना पानी गमलों में डाल दीजिए।`,
+        en: `Time for fresh solution. Refill the tanks, then add Part A and the same of Part B. ${perFeed((mix) => `${mix.fullMl} millilitres of each`, 'en')}. Give the old water to your potted plants.`,
+        hi: `आज घोल बदलना है। नया पानी भरिए, पार्ट A मिलाइए, फिर उतना ही पार्ट B। ${perFeed((mix) => `दोनों ${mix.fullMl} मिलीलीटर`, 'hi', '। ')}। पुराना पानी गमलों में डाल दीजिए।`,
+        hinglish: `आज nutrient solution change करना है। नया पानी भरिए, Part A mix कीजिए, फिर उतना ही Part B। ${perFeed((mix) => `दोनों ${mix.fullMl} ml`, 'hinglish', '। ')}। पुराना पानी गमलों में डाल दीजिए।`,
       }, 30);
   }
   if (waterPump) {
