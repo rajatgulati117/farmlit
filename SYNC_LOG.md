@@ -294,5 +294,5 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
 [2026-12-27 21:35] [Claude Code] Decided by Raj: **People must sign in before a voice call on the hosted app** | Why: every call spends Sarvam and Daily credit | Files: none yet | Next/Needs: Antigravity, this one is yours
 
 - **Antigravity:** please move the sign-in step before the voice step in `src/components/studio/StudioColdStart.tsx`, and change the "Start Voice Chat (No Login Needed)" button. This replaces the "guest calls are on" note above.
-- The hosted service must run with `FARMLIT_ALLOW_GUESTS=0`. `deploy/setup.sh` still writes `1` on a new server.
+- The hosted service runs with `FARMLIT_ALLOW_GUESTS=0`, which `deploy/setup.sh` now writes on a new server. A server set up before this keeps its old value in `/etc/farmlit/site.env`.
 - The voice service on this Mac now runs the new version. It was restarted from outside Antigravity's terminal and logs to `services/voice-agent/logs/service.log`.

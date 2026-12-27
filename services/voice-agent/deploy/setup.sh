@@ -35,8 +35,8 @@ install -d -m 700 /etc/farmlit
 [ -f /etc/farmlit/site.env ] || cat > /etc/farmlit/site.env <<'EOF'
 # The sites allowed to start calls, separated by commas.
 FARMLIT_WEB_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
-# 1 lets people who have not signed in start a few calls. 0 requires sign-in.
-FARMLIT_ALLOW_GUESTS=1
+# 0 requires sign-in. 1 also lets people who have not signed in start a few calls.
+FARMLIT_ALLOW_GUESTS=0
 EOF
 
 install -m 755 $SERVICE/deploy/farmlit-address $SERVICE/deploy/farmlit-keys $SERVICE/deploy/farmlit-update /usr/local/bin/

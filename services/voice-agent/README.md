@@ -46,4 +46,4 @@ Tests: `uv run pytest -q`. After changing `src/data/crops.ts` or `src/voice/lexi
 
 In the app, set `NEXT_PUBLIC_VOICE_AGENT_URL` to the server's HTTPS address.
 
-The hosted service takes at most 60 calls a day: 5 for each signed-in user, and 3 for each guest address with 40 for all guests (`access.py`). It runs 2 at a time (`api.py`). Run without the Supabase settings, as on a laptop, it has no login, so keep it on localhost.
+The hosted service takes at most 60 calls a day: 5 for each signed-in user (`access.py`). Guests are off; `FARMLIT_ALLOW_GUESTS=1` gives them 3 for each address and 40 in all. It runs 2 at a time (`api.py`). Run without the Supabase settings, as on a laptop, it has no login, so keep it on localhost.
