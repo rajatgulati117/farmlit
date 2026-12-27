@@ -9,7 +9,7 @@ import { REGIONAL_NAMES } from '@/data/crop-names';
 export interface Produce {
   /** Stable identity for merging. Tamatar and cherry tomato differ here. */
   key: string;
-  /** null when it is not one of the 15 crops we can grow */
+  /** null when it is not one of the 16 crops we can grow */
   cropId: CropId | null;
   name: string;
   /** Set when the usual price differs from the crop we would grow instead */
@@ -25,7 +25,7 @@ const OTHER_PRODUCE: [key: string, name: string, aliases: string[]][] = [
   ['okra', 'Okra (Bhindi)', ['bhindi', 'okra', 'lady finger', 'ladies finger', 'भिंडी']],
   ['cauliflower', 'Cauliflower (Gobhi)', ['gobhi', 'gobi', 'phool gobhi', 'cauliflower', 'गोभी', 'फूलगोभी']],
   ['cabbage', 'Cabbage (Patta Gobhi)', ['patta gobhi', 'band gobhi', 'cabbage', 'पत्ता गोभी']],
-  ['capsicum', 'Capsicum (Shimla Mirch)', ['shimla mirch', 'capsicum', 'bell pepper', 'शिमला मिर्च', 'कैप्सिकम']],
+  ['curry_leaf', 'Curry Leaf (Kadi Patta)', ['curry leaf', 'curry leaves', 'curry patta', 'kadi patta', 'kari patta', 'kadhi patta', 'कड़ी पत्ता', 'करी पत्ता']],
   ['carrot', 'Carrot (Gajar)', ['gajar', 'carrot', 'carrots', 'गाजर']],
   ['peas', 'Peas (Matar)', ['matar', 'mutter', 'peas', 'green peas', 'मटर']],
   ['bottle_gourd', 'Bottle Gourd (Lauki)', ['lauki', 'ghiya', 'doodhi', 'bottle gourd', 'लौकी']],
@@ -168,5 +168,5 @@ export const PURCHASES_PER_WEEK: Record<FrequencyType, number> = {
 export const STT_KEYTERMS: string[] = [
   ...CROP_IDS.map((id) => CROPS[id].hindiName),
   'palak', 'methi', 'dhaniya', 'pudina', 'hari mirch', 'tamatar', 'baingan', 'kheera', 'sarson ka saag',
-  'kadi patta', 'lettuce', 'bok choy', 'basil', 'cherry tomato', 'spring onion', 'gaddi', 'गड्डी', 'पाव',
+  'kadi patta', 'chaulai', 'shimla mirch', 'lettuce', 'bok choy', 'basil', 'cherry tomato', 'spring onion', 'gaddi', 'गड्डी', 'पाव',
 ];

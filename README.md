@@ -24,7 +24,7 @@ Turn any Indian apartment balcony into a hyper-local hydroponic micro-farmlet wi
    - Live 3D model of your balcony with **Sun Heatmap**, **Time-of-Day Sun Slider (7 AM – 6 PM)**, and **Plumbing X-Ray Mode** revealing water reservoirs, pumps, and supply/return/air tubing.
 
 5. **3-Plan Optimizer, BOM Checklist & ₹ ROI Tracker (`src/planner/` + `src/data/crops.ts`)**
-   - Compares **Budget DIY Crate (DWC)**, **Vertical Balcony Tower**, and **Automated NFT Rack** against a 15-crop Indian hydroponic database with honest setup costs, monthly net savings, payback weeks, and warnings.
+   - Compares **Budget DIY Crate (DWC)**, **Vertical Balcony Tower**, and **Automated NFT Rack** against a 16-crop Indian hydroponic database with honest setup costs, monthly net savings, payback weeks, and warnings.
 
 6. **Care Coach & Leaf Doctor (`gemma4` + `sarvam-105b` + `Bulbul`)**
    - Week-by-week setup & harvest timeline with Hinglish audio guides.

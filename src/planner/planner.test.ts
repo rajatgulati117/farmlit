@@ -8,8 +8,8 @@ import { generateFarmletPlans, NEVER_PAYS_BACK_WEEKS } from './plans';
 
 const plans = generateFarmletPlans(balcony, household);
 
-test('crop database has 15 well-formed crops', () => {
-  assert.equal(CROP_LIST.length, 15);
+test('crop database has 16 well-formed crops', () => {
+  assert.equal(CROP_LIST.length, 16);
   for (const crop of CROP_LIST) {
     assert.ok(crop.ecRange[0] < crop.ecRange[1] && crop.phRange[0] < crop.phRange[1], crop.id);
     assert.ok(!('aliases' in crop), 'extras must not leak into CropSpec');
@@ -107,7 +107,7 @@ test('crops they do not want are never planted', () => {
 });
 
 test('a crop they ask for is planted where it can grow, and explained where it cannot', () => {
-  for (const wanted of ['bok_choy', 'brinjal', 'strawberry']) {
+  for (const wanted of ['bok_choy', 'brinjal', 'strawberry', 'chaulai', 'capsicum']) {
     for (const plan of generateFarmletPlans(balcony, { ...household, wantsToGrow: [wanted] })) {
       const planted = plan.placements.some(({ cropId }) => cropId === wanted);
       const explained = plan.warnings.some((line) => line.includes('no suitable spot'));

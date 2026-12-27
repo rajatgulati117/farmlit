@@ -1,5 +1,5 @@
 /**
- * The 15-crop knowledge base.
+ * The 16-crop knowledge base. Raj approved this list on 2026-12-27.
  *
  * Yields and prices are conservative PLANNING ESTIMATES for a home balcony, not
  * measurements: yields assume an established plant with adequate light, averaged
@@ -9,9 +9,9 @@
 import type { CropSpec } from '@/types/contracts';
 
 export const CROP_IDS = [
-  'palak', 'methi', 'lettuce', 'bok_choy', 'sarson',
-  'dhaniya', 'pudina', 'basil', 'spring_onion', 'curry_leaf',
-  'cherry_tomato', 'green_chilli', 'cucumber', 'strawberry', 'brinjal',
+  'palak', 'methi', 'lettuce', 'bok_choy', 'sarson', 'chaulai',
+  'dhaniya', 'pudina', 'basil', 'spring_onion',
+  'cherry_tomato', 'green_chilli', 'cucumber', 'strawberry', 'brinjal', 'capsicum',
 ] as const;
 export type CropId = (typeof CROP_IDS)[number];
 
@@ -78,6 +78,15 @@ const DATA: Record<CropId, Row> = {
     aliases: ['sarson', 'sarson ka saag', 'sarson saag', 'mustard greens', 'saag', 'सरसों', 'सरसों का साग', 'साग'],
     bunchGrams: 300, typicalWeeklyGramsPerPerson: 60, harvestStyle: 'regrow',
   },
+  chaulai: {
+    name: 'Amaranth (Chaulai)', hindiName: 'चौलाई', category: 'leafy_green',
+    sunlightNeeded: 'full', recommendedSystem: 'nft', daysToFirstHarvest: 30,
+    yieldGramsPerPodPerMonth: 100, avgMarketPriceInrPerKg: 130,
+    ecRange: [1.8, 2.2], phRange: [5.8, 6.5], spacingCm: 15,
+    visual: { colorHex: '#166534', canopyHeightCm: 28, style: 'leafy_rosette' },
+    aliases: ['chaulai', 'chawlai', 'cholai', 'chaulai saag', 'amaranth', 'amaranthus', 'amaranth leaves', 'lal saag', 'laal saag', 'thotakura', 'चौलाई', 'चौलाई का साग', 'लाल साग'],
+    bunchGrams: 250, typicalWeeklyGramsPerPerson: 60, harvestStyle: 'regrow',
+  },
 
   // --- daily herbs (vertical tower) ---
   dhaniya: {
@@ -115,15 +124,6 @@ const DATA: Record<CropId, Row> = {
     visual: { colorHex: '#86efac', canopyHeightCm: 30, style: 'upright_stalk' },
     aliases: ['spring onion', 'spring onions', 'hara pyaz', 'hara pyaaz', 'scallion', 'green onion', 'हरा प्याज', 'हरी प्याज'],
     bunchGrams: 150, typicalWeeklyGramsPerPerson: 35, harvestStyle: 'regrow',
-  },
-  curry_leaf: {
-    name: 'Curry Leaf (Dwarf)', hindiName: 'कड़ी पत्ता', category: 'herb',
-    sunlightNeeded: 'full', recommendedSystem: 'dutch_bucket', daysToFirstHarvest: 90,
-    yieldGramsPerPodPerMonth: 25, avgMarketPriceInrPerKg: 200,
-    ecRange: [1.2, 1.8], phRange: [5.8, 6.5], spacingCm: 30,
-    visual: { colorHex: '#166534', canopyHeightCm: 55, style: 'upright_stalk' },
-    aliases: ['curry leaf', 'curry leaves', 'curry patta', 'kadi patta', 'kari patta', 'kadhi patta', 'कड़ी पत्ता', 'करी पत्ता'],
-    bunchGrams: 25, typicalWeeklyGramsPerPerson: 6, harvestStyle: 'regrow',
   },
 
   // --- fruiting (Dutch bucket / deep DWC) ---
@@ -171,6 +171,15 @@ const DATA: Record<CropId, Row> = {
     visual: { colorHex: '#6b21a8', canopyHeightCm: 60, style: 'vine_fruit' },
     aliases: ['brinjal', 'brinjals', 'baingan', 'baigan', 'eggplant', 'aubergine', 'बैंगन'],
     pieceGrams: 100, typicalWeeklyGramsPerPerson: 100, harvestStyle: 'picking',
+  },
+  capsicum: {
+    name: 'Capsicum (Shimla Mirch)', hindiName: 'शिमला मिर्च', category: 'fruiting',
+    sunlightNeeded: 'full', recommendedSystem: 'dutch_bucket', daysToFirstHarvest: 75,
+    yieldGramsPerPodPerMonth: 400, avgMarketPriceInrPerKg: 70,
+    ecRange: [1.8, 2.2], phRange: [6.0, 6.5], spacingCm: 40,
+    visual: { colorHex: '#16a34a', canopyHeightCm: 60, style: 'vine_fruit' },
+    aliases: ['capsicum', 'shimla mirch', 'bell pepper', 'bell peppers', 'शिमला मिर्च', 'कैप्सिकम'],
+    pieceGrams: 150, typicalWeeklyGramsPerPerson: 60, harvestStyle: 'picking',
   },
 };
 

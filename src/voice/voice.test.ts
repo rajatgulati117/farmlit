@@ -18,8 +18,9 @@ const item = { name: 'palak', amount: 1, unit: 'bunch' as const, frequency: 'dai
 
 test('names resolve across scripts, and tamatar is not priced as cherry tomato', () => {
   assert.equal(resolveProduce('पालक')?.key, 'palak');
-  assert.equal(resolveProduce('कड़ी पत्ता')?.key, 'curry_leaf');
-  assert.equal(resolveProduce('Shimla Mirch')?.cropId, null);
+  assert.equal(resolveProduce('कड़ी पत्ता')?.cropId, null);
+  assert.equal(resolveProduce('Shimla Mirch')?.cropId, 'capsicum');
+  assert.equal(resolveProduce('लाल साग')?.cropId, 'chaulai');
   assert.equal(resolveProduce('dhanniya')?.key, 'dhaniya');
   assert.equal(resolveProduce('xyz'), null);
   const tomato = resolveProduce('टमाटर')!;

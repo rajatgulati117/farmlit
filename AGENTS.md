@@ -15,7 +15,7 @@
 ### Claude Code Owns:
 - `src/voice/` — Kitchen-table voice interview pipeline (`Saaras` + `Indus` + `Bulbul`)
 - `src/vision/` — Balcony spatial/sunlight analyzer, sabzi/grocery bill scanner, and leaf doctor (`Sarvam Vision`)
-- `src/data/crops.ts` — 15-crop hydroponic & Indian market database
+- `src/data/crops.ts` — 16-crop hydroponic & Indian market database
 - `src/planner/` — 3-Plan Optimizer (Budget DIY Crate, Vertical Tower, Automated NFT), BOM/ROI calculator, and CareSchedule generator
 - `src/lib/sarvam.ts` — Shared Sarvam API client & helpers
 - `services/voice-agent/` — Live voice interview (Python, Daily + Sarvam); see its `README.md`

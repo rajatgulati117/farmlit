@@ -154,3 +154,7 @@ Tested: one spoken conversation and one live call in each new language, with syn
 - `door_swing` now also covers sliding doors: the 2.5 ft to keep free in front of any door.
 - Photos can be taken facing the railing or looking along the balcony. A scan makes 2 calls plus 1 for each photo, all at once, and takes about 2 seconds.
 - Live-tested on two balconies, both photographed looking along the length. Not yet tried on a real photo facing the railing, or on several photos of one balcony. The bill and leaf scanners still need real photos.
+
+[2026-12-27 10:20] [Claude Code] Built: crop list locked at 16. Added `chaulai` (amaranth) and `capsicum`, removed `curry_leaf` | Why: Raj's pick, by market value, household use and salads; curry leaf takes 1-2 years to a first harvest | Files: `src/data/crops.ts`, `src/data/crop-names.ts`, `src/voice/lexicon.ts`, `services/voice-agent/.../produce.json`, tests | Next/Needs: restart the voice agent so it loads the new food list
+- No contract change. The new crops use existing visual styles (`leafy_rosette`, `vine_fruit`). `curry_leaf` is still understood when someone names it, but comes back with `cropId: null`.
+- The capsicum and chaulai yields are planning estimates. The chaulai names in the nine regional languages have not been checked by native speakers.
