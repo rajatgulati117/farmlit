@@ -213,3 +213,10 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
 2. Show `plan.warnings` beside the savings figure, above all "This costs more to run than it saves."
 3. `rules.ts` `walk_aisle` warns when under 40% of the floor is free. A full balcony can trip it although the 2 ft path is kept.
 4. A full plan can have up to 30 units and hundreds of plants on a large terrace. Check the 3D view with one.
+
+[2026-12-27 13:35] [Claude Code] Built: **Turned units now face the right way in 3D, and the AI Render tab no longer passes off a saved picture as the family's plan** | Why: Raj's go-ahead on both fixes | Files: `src/components/three/{BalconyScene,ConceptRenderView}.tsx`, `src/components/three/equipment.ts` (new), `src/app/page.tsx` (tab label only), `src/app/api/render/concept/route.ts` | Next/Needs: Antigravity, please stay off these files until Raj settles the photorealism work
+
+- `HydroStructureMesh` reads `rotationYDeg`. For 90 it swaps width and depth back for the model's size, then rotates it. Checked in the browser with turned crates and with two turned rails: plants sit in their holes.
+- The tab is now called "Example". It picks a picture by `plan.primarySystem`, says "AI example, not your balcony", says what the picture shows, and lists what the family's plan really has, with a button to the 3D view.
+- The before/after slider is gone: the saved pictures are of four different balconies, so it never showed a real before and after. `uploadedBalconyPhoto` stays in the store but nothing shows it now.
+- The Sarvam 105B note now gets the plan's real equipment and must not describe a picture. The new prompt has not been run against live Sarvam; only the fallback text was checked.

@@ -4,6 +4,7 @@ import type {
   FarmletPlan,
   HouseholdConsumeProfile,
 } from '@/types/contracts';
+import { describeEquipment } from '@/components/three/equipment';
 import { chat, hasSarvamKey, SARVAM_MODELS } from '@/lib/sarvam';
 
 export const runtime = 'nodejs';
@@ -24,7 +25,7 @@ export async function POST(req: Request) {
     }
 
     const { balcony, plan, household } = body;
-    const fallbackNote = `Your ${balcony.dimensionsFt.length}×${balcony.dimensionsFt.width} ft ${balcony.compassDirection}-facing balcony is styled with the ${plan.title}, utilizing ${balcony.avgDailySunHours} hrs of daily sun to cover ~${plan.coveragePercent}% of your household's growable greens and herbs while keeping a clean walkway.`;
+    const fallbackNote = `Your ${balcony.dimensionsFt.length}×${balcony.dimensionsFt.width} ft ${balcony.compassDirection}-facing balcony has room for ${describeEquipment(plan)}, using ${balcony.avgDailySunHours} hrs of daily sun to cover ~${plan.coveragePercent}% of your household's growable greens and herbs while keeping a clean walkway.`;
 
     if (!hasSarvamKey()) {
       return NextResponse.json({ architecturalNote: fallbackNote });
@@ -36,7 +37,7 @@ export async function POST(req: Request) {
           {
             role: 'system',
             content:
-              'You are an architectural designer presenting a before/after balcony micro-farmlet render to an Indian homeowner. Write 2 crisp, evocative sentences describing how the system fits the balcony light, aesthetics, and daily savings. Plain text, no markdown.',
+              'You explain a balcony micro-farmlet plan to an Indian homeowner. Write 2 short, plain sentences on how the listed equipment suits the balcony and its light, and what it saves. Mention only the equipment and numbers given. If monthlyNetSavingsInr is zero or negative, say plainly that the plan costs more to run than it saves. Do not describe a picture. Plain text, no markdown.',
           },
           {
             role: 'user',
@@ -45,6 +46,8 @@ export async function POST(req: Request) {
               direction: balcony.compassDirection,
               sunHours: balcony.avgDailySunHours,
               plan: plan.title,
+              equipment: describeEquipment(plan),
+              plants: plan.placements.length,
               setupCostInr: plan.economics.setupCostInr,
               monthlyNetSavingsInr: plan.economics.monthlyNetSavingsInr,
               coveragePercent: plan.coveragePercent,

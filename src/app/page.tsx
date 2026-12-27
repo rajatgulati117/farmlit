@@ -178,7 +178,7 @@ export default function HomePage() {
             mobileSection === 'studio' ? 'block' : 'hidden'
           }`}
         >
-          {/* Top-Center Mode Switcher: 3D CAD vs AI Render */}
+          {/* Top-Center Mode Switcher: 3D CAD vs example picture */}
           <div className="pointer-events-none absolute inset-x-0 top-3.5 z-30 flex justify-center">
             <div className="pointer-events-auto inline-flex items-center gap-0.5 rounded-full border border-gray-200/90 bg-white/85 p-1 shadow-sm backdrop-blur-xl">
               <button
@@ -203,7 +203,7 @@ export default function HomePage() {
                 }`}
               >
                 <Sparkles className="h-3 w-3" />
-                AI Render
+                Example
               </button>
             </div>
           </div>
