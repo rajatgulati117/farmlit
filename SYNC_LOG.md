@@ -290,3 +290,9 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
 - `startLiveCall` now sends the user's sign-in by itself, and its error messages can be shown to the user as they are ("Please sign in to start a voice call.").
 - **Antigravity:** the voice step comes before sign-in, so guest calls are on. If Raj turns them off, sign-in has to move before the voice step.
 - **On this Mac:** the files that `next dev` serves and the voice service on port 8788 must change together. After pulling this, restart `uv run farmlit-voice-api`. The older service rejects the sign-in header, so calls from signed-in users fail until it restarts.
+
+[2026-12-27 21:35] [Claude Code] Decided by Raj: **People must sign in before a voice call on the hosted app** | Why: every call spends Sarvam and Daily credit | Files: none yet | Next/Needs: Antigravity, this one is yours
+
+- **Antigravity:** please move the sign-in step before the voice step in `src/components/studio/StudioColdStart.tsx`, and change the "Start Voice Chat (No Login Needed)" button. This replaces the "guest calls are on" note above.
+- The hosted service must run with `FARMLIT_ALLOW_GUESTS=0`. `deploy/setup.sh` still writes `1` on a new server.
+- The voice service on this Mac now runs the new version. It was restarted from outside Antigravity's terminal and logs to `services/voice-agent/logs/service.log`.
