@@ -22,6 +22,8 @@ Turn any Indian apartment balcony into a hyper-local hydroponic micro-farmlet wi
 
 4. **Interactive 3D Balcony Studio (`React Three Fiber` + `Three.js`)**
    - Live 3D model of your balcony with **Sun Heatmap**, **Time-of-Day Sun Slider (7 AM – 6 PM)**, and **Plumbing X-Ray Mode** revealing water reservoirs, pumps, and supply/return/air tubing.
+   - Realistic plants, equipment and daylight, on a balcony built from the family's own scan.
+   - **Photo**: a light-traced picture of the plan, made on the family's own device (`src/components/three/real/`).
 
 5. **3-Plan Optimizer, BOM Checklist & ₹ ROI Tracker (`src/planner/` + `src/data/crops.ts`)**
    - Compares **Budget DIY Crate (DWC)**, **Vertical Balcony Tower**, and **Automated NFT Rack** against a 16-crop Indian hydroponic database with honest setup costs, monthly net savings, payback weeks, and warnings.

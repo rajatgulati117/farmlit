@@ -250,3 +250,10 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
 
 - Time now, in a cloud container: about 40 ms on a typical balcony, and 1 to 2 seconds on a 20 x 14 ft terrace with ₹1 lakh or more. This replaces the figure in the 2026-12-27 11:05 entry.
 - **Proposal for Antigravity (optional):** `useFarmletStore.ts` plans on the page's main thread, so a large terrace still freezes the page for that second. For floors over 100 sq ft, run `generateFarmletPlans` in a Web Worker and show "Planning...". The planner is plain TypeScript with no browser calls, so it can run there as it is. On any size, plan only after typing or dragging stops.
+
+[2026-12-27 16:45] [Claude Code] Built: **A Photo tab that makes a light-traced picture of the family's own plan, in place of the saved example pictures** | Why: part B of Raj's "A, then B" | Files: `src/components/three/PhotoView.tsx` (replaces `ConceptRenderView.tsx`), `src/components/three/real/{photo,clean,framing,light,last-view}.ts`, `src/app/page.tsx` (tab label and view only), `public/renders/` removed, READMEs | Next/Needs: run `npm install` for `three-gpu-pathtracer` and `three-mesh-bvh` (both MIT)
+
+- The photo uses the angle last seen in the 3D view, and the hour from the slider. It runs on the person's own device, so it costs nothing and sends nothing.
+- It appears at once and gets sharper. It stops at 100 passes (40 on touch devices), or after 150 seconds (90 on touch) once there are at least 8. `clean.ts` smooths out the grain that is left.
+- The tracer is only downloaded when someone opens the tab. If a device cannot do it, the tab says so and points to the 3D view.
+- `/api/render/concept` is unchanged; its note is behind "About this plan". On phones the panel is hidden, because the plan's details are right below the view.

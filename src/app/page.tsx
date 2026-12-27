@@ -9,7 +9,6 @@ import {
   LogOut,
   Mic,
   Receipt,
-  Sparkles,
   Sprout,
   Stethoscope,
   User,
@@ -20,7 +19,7 @@ import { SupabaseSessionSync } from '@/components/auth/SupabaseSessionSync';
 import { StudioColdStart } from '@/components/studio/StudioColdStart';
 import { LockedStudioHome } from '@/components/studio/LockedStudioHome';
 import { SceneHUD } from '@/components/three/SceneHUD';
-import { ConceptRenderView } from '@/components/three/ConceptRenderView';
+import { PhotoView } from '@/components/three/PhotoView';
 import { PlansPanel } from '@/components/dashboard/PlansPanel';
 import { RoiTracker } from '@/components/dashboard/RoiTracker';
 import { CarrotCoachPanel } from '@/components/coach/CarrotCoachPanel';
@@ -228,7 +227,7 @@ export default function HomePage() {
             </div>
           ) : (
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
-              {/* 3D CAD / Example Viewport */}
+              {/* 3D CAD / Photo viewport */}
               <section className="relative h-[340px] shrink-0 bg-[#f5f6f8] sm:h-[400px] lg:h-full lg:flex-1 lg:border-r lg:border-gray-200/80">
                 <div className="pointer-events-none absolute inset-x-0 top-3.5 z-30 flex justify-center">
                   <div className="pointer-events-auto inline-flex items-center gap-0.5 rounded-full border border-gray-200/90 bg-white/85 p-1 shadow-sm backdrop-blur-xl">
@@ -253,14 +252,14 @@ export default function HomePage() {
                           : 'text-gray-600 hover:text-gray-900'
                       }`}
                     >
-                      <Sparkles className="h-3 w-3" />
-                      Example
+                      <Camera className="h-3 w-3" />
+                      Photo
                     </button>
                   </div>
                 </div>
 
                 {studioViewMode === 'render' ? (
-                  <ConceptRenderView />
+                  <PhotoView plan={selectedPlan} />
                 ) : (
                   <>
                     <SceneHUD />
