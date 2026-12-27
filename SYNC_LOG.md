@@ -158,3 +158,6 @@ Tested: one spoken conversation and one live call in each new language, with syn
 [2026-12-27 10:20] [Claude Code] Built: crop list locked at 16. Added `chaulai` (amaranth) and `capsicum`, removed `curry_leaf` | Why: Raj's pick, by market value, household use and salads; curry leaf takes 1-2 years to a first harvest | Files: `src/data/crops.ts`, `src/data/crop-names.ts`, `src/voice/lexicon.ts`, `services/voice-agent/.../produce.json`, tests | Next/Needs: restart the voice agent so it loads the new food list
 - No contract change. The new crops use existing visual styles (`leafy_rosette`, `vine_fruit`). `curry_leaf` is still understood when someone names it, but comes back with `cropId: null`.
 - The capsicum and chaulai yields are planning estimates. The chaulai names in the nine regional languages have not been checked by native speakers.
+
+[2026-12-27 10:14] [Claude Code] Built: updated prices for 14 crops | Why: the brain picks plants by value, and several old prices were far off (basil ₹500 to ₹170/kg, lettuce ₹250 to ₹120, strawberry ₹400 to ₹725) | Files: `src/data/crops.ts` | Next/Needs: nothing
+- Each price is the median of ordinary BigBasket listings, read 2026-12-27 (some pages were saved copies from October). The file header lists the pages. Prices a household gives us still win over these.

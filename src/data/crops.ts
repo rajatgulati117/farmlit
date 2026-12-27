@@ -5,6 +5,15 @@
  * measurements: yields assume an established plant with adequate light, averaged
  * over its replanting cycle, and prices approximate Indian metro retail. Both
  * vary by city and season, so present results built on them as estimates.
+ *
+ * Prices: median of the ordinary BigBasket (fresho!) listings found on
+ * 2026-12-27, per kg, rounded to 5. Hydroponic, organic and pre-cut packs are
+ * left out because they cost far more than what most homes buy. Some pages
+ * were saved copies from October 2026. Pages read, under bigbasket.com:
+ * /pc/fruits-vegetables/fresh-vegetables/ and its leafy-vegetables/ page,
+ * /pc/fruits-vegetables/exotic-fruits-veggies/, /pb/fresho/herbs-seasonings/,
+ * /pb/fresho/exotic-vegetables/, /ss/lettuce/, /ss/coriander/, and the
+ * strawberry product pages.
  */
 import type { CropSpec } from '@/types/contracts';
 
@@ -36,7 +45,7 @@ const DATA: Record<CropId, Row> = {
   palak: {
     name: 'Spinach (Palak)', hindiName: 'पालक', category: 'leafy_green',
     sunlightNeeded: 'partial', recommendedSystem: 'nft', daysToFirstHarvest: 35,
-    yieldGramsPerPodPerMonth: 120, avgMarketPriceInrPerKg: 80,
+    yieldGramsPerPodPerMonth: 120, avgMarketPriceInrPerKg: 145,
     ecRange: [1.6, 2.2], phRange: [5.8, 6.5], spacingCm: 15,
     visual: { colorHex: '#15803d', canopyHeightCm: 22, style: 'leafy_rosette' },
     aliases: ['palak', 'paalak', 'spinach', 'पालक'],
@@ -45,7 +54,7 @@ const DATA: Record<CropId, Row> = {
   methi: {
     name: 'Fenugreek (Methi)', hindiName: 'मेथी', category: 'leafy_green',
     sunlightNeeded: 'partial', recommendedSystem: 'dwc', daysToFirstHarvest: 28,
-    yieldGramsPerPodPerMonth: 70, avgMarketPriceInrPerKg: 100,
+    yieldGramsPerPodPerMonth: 70, avgMarketPriceInrPerKg: 120,
     ecRange: [1.4, 2.0], phRange: [6.0, 6.8], spacingCm: 12,
     visual: { colorHex: '#4d7c0f', canopyHeightCm: 20, style: 'herb_bush' },
     aliases: ['methi', 'fenugreek', 'fresh methi', 'methi leaves', 'मेथी'],
@@ -54,7 +63,7 @@ const DATA: Record<CropId, Row> = {
   lettuce: {
     name: 'Butterhead Lettuce', hindiName: 'सलाद पत्ता', category: 'leafy_green',
     sunlightNeeded: 'partial', recommendedSystem: 'nft', daysToFirstHarvest: 42,
-    yieldGramsPerPodPerMonth: 130, avgMarketPriceInrPerKg: 250,
+    yieldGramsPerPodPerMonth: 130, avgMarketPriceInrPerKg: 120,
     ecRange: [1.0, 1.6], phRange: [5.6, 6.2], spacingCm: 18,
     visual: { colorHex: '#4ade80', canopyHeightCm: 16, style: 'leafy_rosette' },
     aliases: ['lettuce', 'salad patta', 'salad leaves', 'iceberg', 'सलाद पत्ता', 'लेट्यूस', 'लेतूस'],
@@ -63,7 +72,7 @@ const DATA: Record<CropId, Row> = {
   bok_choy: {
     name: 'Bok Choy', hindiName: 'बोक चॉय', category: 'leafy_green',
     sunlightNeeded: 'partial', recommendedSystem: 'nft', daysToFirstHarvest: 40,
-    yieldGramsPerPodPerMonth: 140, avgMarketPriceInrPerKg: 200,
+    yieldGramsPerPodPerMonth: 140, avgMarketPriceInrPerKg: 145,
     ecRange: [1.5, 2.2], phRange: [6.0, 6.8], spacingCm: 18,
     visual: { colorHex: '#65a30d', canopyHeightCm: 24, style: 'upright_stalk' },
     aliases: ['bok choy', 'pak choi', 'bokchoy', 'pakchoi', 'बोक चॉय'],
@@ -72,7 +81,7 @@ const DATA: Record<CropId, Row> = {
   sarson: {
     name: 'Mustard Greens (Sarson)', hindiName: 'सरसों का साग', category: 'leafy_green',
     sunlightNeeded: 'partial', recommendedSystem: 'nft', daysToFirstHarvest: 35,
-    yieldGramsPerPodPerMonth: 120, avgMarketPriceInrPerKg: 80,
+    yieldGramsPerPodPerMonth: 120, avgMarketPriceInrPerKg: 75,
     ecRange: [1.4, 2.2], phRange: [6.0, 6.8], spacingCm: 18,
     visual: { colorHex: '#3f6212', canopyHeightCm: 30, style: 'leafy_rosette' },
     aliases: ['sarson', 'sarson ka saag', 'sarson saag', 'mustard greens', 'saag', 'सरसों', 'सरसों का साग', 'साग'],
@@ -92,7 +101,7 @@ const DATA: Record<CropId, Row> = {
   dhaniya: {
     name: 'Coriander (Dhaniya)', hindiName: 'धनिया', category: 'herb',
     sunlightNeeded: 'partial', recommendedSystem: 'vertical_tower', daysToFirstHarvest: 40,
-    yieldGramsPerPodPerMonth: 50, avgMarketPriceInrPerKg: 150,
+    yieldGramsPerPodPerMonth: 50, avgMarketPriceInrPerKg: 170,
     ecRange: [1.2, 1.8], phRange: [5.8, 6.5], spacingCm: 12,
     visual: { colorHex: '#22c55e', canopyHeightCm: 18, style: 'herb_bush' },
     aliases: ['dhaniya', 'dhania', 'dhaniya patta', 'hara dhaniya', 'coriander', 'coriander leaves', 'cilantro', 'kothmir', 'धनिया', 'हरा धनिया', 'धनिया पत्ता'],
@@ -110,7 +119,7 @@ const DATA: Record<CropId, Row> = {
   basil: {
     name: 'Sweet Basil', hindiName: 'बेसिल', category: 'herb',
     sunlightNeeded: 'full', recommendedSystem: 'vertical_tower', daysToFirstHarvest: 35,
-    yieldGramsPerPodPerMonth: 80, avgMarketPriceInrPerKg: 500,
+    yieldGramsPerPodPerMonth: 80, avgMarketPriceInrPerKg: 170,
     ecRange: [1.2, 1.8], phRange: [5.8, 6.4], spacingCm: 15,
     visual: { colorHex: '#16a34a', canopyHeightCm: 24, style: 'herb_bush' },
     aliases: ['basil', 'sweet basil', 'italian basil', 'basil leaves', 'बेसिल'],
@@ -119,7 +128,7 @@ const DATA: Record<CropId, Row> = {
   spring_onion: {
     name: 'Spring Onion', hindiName: 'हरा प्याज़', category: 'herb',
     sunlightNeeded: 'partial', recommendedSystem: 'vertical_tower', daysToFirstHarvest: 45,
-    yieldGramsPerPodPerMonth: 60, avgMarketPriceInrPerKg: 120,
+    yieldGramsPerPodPerMonth: 60, avgMarketPriceInrPerKg: 140,
     ecRange: [1.4, 1.8], phRange: [6.0, 6.7], spacingCm: 10,
     visual: { colorHex: '#86efac', canopyHeightCm: 30, style: 'upright_stalk' },
     aliases: ['spring onion', 'spring onions', 'hara pyaz', 'hara pyaaz', 'scallion', 'green onion', 'हरा प्याज', 'हरी प्याज'],
@@ -130,7 +139,7 @@ const DATA: Record<CropId, Row> = {
   cherry_tomato: {
     name: 'Cherry Tomato', hindiName: 'चेरी टमाटर', category: 'fruiting',
     sunlightNeeded: 'full', recommendedSystem: 'dutch_bucket', daysToFirstHarvest: 75,
-    yieldGramsPerPodPerMonth: 600, avgMarketPriceInrPerKg: 160,
+    yieldGramsPerPodPerMonth: 600, avgMarketPriceInrPerKg: 130,
     ecRange: [2.0, 3.0], phRange: [5.8, 6.3], spacingCm: 35,
     visual: { colorHex: '#ef4444', canopyHeightCm: 90, style: 'vine_fruit' },
     aliases: ['cherry tomato', 'cherry tomatoes', 'cherry tamatar', 'चेरी टमाटर'],
@@ -139,7 +148,7 @@ const DATA: Record<CropId, Row> = {
   green_chilli: {
     name: 'Green Chilli (Hari Mirch)', hindiName: 'हरी मिर्च', category: 'fruiting',
     sunlightNeeded: 'full', recommendedSystem: 'dutch_bucket', daysToFirstHarvest: 70,
-    yieldGramsPerPodPerMonth: 200, avgMarketPriceInrPerKg: 100,
+    yieldGramsPerPodPerMonth: 200, avgMarketPriceInrPerKg: 110,
     ecRange: [1.8, 2.5], phRange: [5.8, 6.4], spacingCm: 30,
     visual: { colorHex: '#84cc16', canopyHeightCm: 50, style: 'vine_fruit' },
     aliases: ['green chilli', 'green chillies', 'green chili', 'hari mirch', 'hari mirchi', 'mirch', 'mirchi', 'chilli', 'chillies', 'हरी मिर्च', 'मिर्च', 'मिर्ची'],
@@ -148,7 +157,7 @@ const DATA: Record<CropId, Row> = {
   cucumber: {
     name: 'Micro-Cucumber', hindiName: 'खीरा', category: 'fruiting',
     sunlightNeeded: 'full', recommendedSystem: 'dutch_bucket', daysToFirstHarvest: 55,
-    yieldGramsPerPodPerMonth: 1200, avgMarketPriceInrPerKg: 60,
+    yieldGramsPerPodPerMonth: 1200, avgMarketPriceInrPerKg: 50,
     ecRange: [1.8, 2.5], phRange: [5.8, 6.2], spacingCm: 40,
     visual: { colorHex: '#4d7c0f', canopyHeightCm: 100, style: 'vine_fruit' },
     aliases: ['cucumber', 'cucumbers', 'kheera', 'khira', 'kakdi', 'खीरा', 'ककड़ी'],
@@ -157,7 +166,7 @@ const DATA: Record<CropId, Row> = {
   strawberry: {
     name: 'Strawberry', hindiName: 'स्ट्रॉबेरी', category: 'fruiting',
     sunlightNeeded: 'full', recommendedSystem: 'dutch_bucket', daysToFirstHarvest: 75,
-    yieldGramsPerPodPerMonth: 90, avgMarketPriceInrPerKg: 400,
+    yieldGramsPerPodPerMonth: 90, avgMarketPriceInrPerKg: 725,
     ecRange: [1.2, 1.8], phRange: [5.5, 6.2], spacingCm: 25,
     visual: { colorHex: '#e11d48', canopyHeightCm: 20, style: 'vine_fruit' },
     aliases: ['strawberry', 'strawberries', 'स्ट्रॉबेरी'],
@@ -166,7 +175,7 @@ const DATA: Record<CropId, Row> = {
   brinjal: {
     name: 'Dwarf Brinjal', hindiName: 'बैंगन', category: 'fruiting',
     sunlightNeeded: 'full', recommendedSystem: 'dutch_bucket', daysToFirstHarvest: 75,
-    yieldGramsPerPodPerMonth: 700, avgMarketPriceInrPerKg: 60,
+    yieldGramsPerPodPerMonth: 700, avgMarketPriceInrPerKg: 65,
     ecRange: [2.0, 2.8], phRange: [5.8, 6.4], spacingCm: 40,
     visual: { colorHex: '#6b21a8', canopyHeightCm: 60, style: 'vine_fruit' },
     aliases: ['brinjal', 'brinjals', 'baingan', 'baigan', 'eggplant', 'aubergine', 'बैंगन'],
