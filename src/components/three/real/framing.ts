@@ -34,51 +34,74 @@ export function frameBalcony(bounds: AssemblyBounds, balcony: BalconyProfile, pl
 export const cameraDistance = (radius: number, aspect: number): number =>
   Math.max(5.2, radius * 3.1) * Math.min(1.8, Math.max(1, 1.05 / aspect));
 
+/** The part of the picture that the buttons leave free, from -1 to 1 */
+const CLEAR = { side: 0.94, bottom: -0.74, top: 0.86 };
+
 /**
- * Standing on the balcony at eye level, looking along it. Tries both ends and a
- * few places across, and takes the one that shows the most equipment with
- * nothing tall right in front of the lens.
+ * Standing on the balcony at eye level, looking along it. Tries both ends, and
+ * places along and across, and takes the one that shows the most of every unit.
  */
 export function insideView(balcony: BalconyProfile, plan: FarmletPlan, aspect: number) {
   const { length: L, width: W, height: H } = balcony.dimensionsFt, fov = aspect < 1 ? 66 : 60, half = Math.tan((fov / 2) * (Math.PI / 180));
-  const along = L >= W * 0.8, size = along ? L : W, across = along ? W : L;
-  const units = plan.structures.map(({ positionFt: p, sizeFt: s, systemType }) => ({
-    a: along ? p.x : p.z, c: along ? p.z : p.x, long: (along ? s.width : s.depth) / 2,
+  const along = L >= W * 0.8, size = along ? L : W, across = along ? W : L, eye = Math.min(5, H - 1.5);
+  // Boxes with a running along the balcony and c across it
+  const units = plan.structures.map(({ positionFt: p, sizeFt: s, systemType }) => {
+    const a = along ? p.x : p.z, c = along ? p.z : p.x, long = (along ? s.width : s.depth) / 2, wide = (along ? s.depth : s.width) / 2;
     // Fruit plants stand well above their bucket
-    top: p.y + s.height + (systemType === 'dutch_bucket' ? 3 : 0.8),
-  }));
-  const point = (a: number, y: number, c: number): [number, number, number] => (along ? [a, y, c] : [c, y, a]);
-  const eye = Math.min(5, H - 1.5), tallest = Math.max(3, ...units.map(({ top }) => top));
-  // Far enough to fit the floor and the tallest plant, and never far outside
-  const back = clamp((Math.min(tallest, H) + 2.8) / (2 * half), 5.5, 11);
-  let best = { score: -Infinity, at: -2, from: across / 2, facing: 1, focus: size / 2 };
+    const top = p.y + s.height + (systemType === 'dutch_bucket' ? 3 : 0.7);
+    const points = [0, 0.5, 1].flatMap((up) => [-1, 1].flatMap((i) => [-1, 1].map((j) => ({ a: a + i * long, y: p.y + (top - p.y) * up, c: c + j * wide }))));
+    return { a0: a - long, a1: a + long, c0: c - wide, c1: c + wide, y0: p.y, y1: p.y + s.height, points };
+  });
+  type Unit = (typeof units)[number];
+  type Point = Unit['points'][number];
+
+  /** Is the unit between the eye and the point? */
+  const blocks = (unit: Unit, from: Point, to: Point) => {
+    let enter = 0, leave = 0.98;
+    for (const [start, end, low, high] of [[from.a, to.a, unit.a0, unit.a1], [from.y, to.y, unit.y0, unit.y1], [from.c, to.c, unit.c0, unit.c1]]) {
+      const run = end - start || 1e-6, one = (low - start) / run, two = (high - start) / run;
+      enter = Math.max(enter, Math.min(one, two));
+      leave = Math.min(leave, Math.max(one, two));
+    }
+    return enter < leave;
+  };
+
+  const point = ({ a, y, c }: Point): [number, number, number] => (along ? [a, y, c] : [c, y, a]);
+  let best: { score: number; from: Point; to: Point } | undefined;
   for (const facing of [1, -1]) {
-    const main = units.filter(({ top }) => top > tallest - 0.6).map(({ a }) => a);
-    const focus = main.length ? (facing > 0 ? Math.max(...main) : Math.min(...main)) : size / 2;
-    const start = facing > 0 ? 0 : size, inward = (at: number) => (at - start) * facing;
-    const ideal = clamp(inward(focus) - back, -3, Math.min(size * 0.4, 6));
-    for (const step of [-3, -1.5, 0, 1.5, 3, 4.5]) {
-      if (Math.abs(step - ideal) > 3.5 || inward(focus) - step < 5) continue;
-      const at = start + facing * step;
-      for (const share of [0.2, 0.3, 0.42, 0.55, 0.65, 0.75, 0.82]) {
-        const from = across * share;
-        let score = -Math.abs(share - 0.58) * 1.5 - Math.abs(step - ideal) * 0.3;
-        for (const { a, c, long, top } of units) {
-          const ahead = (a - at) * facing, near = Math.max(0.5, ahead - long), side = Math.abs(c - from);
-          if (ahead <= 0) continue;
-          if (side / ahead < half * aspect * 1.05 && near > 4) score += Math.min(2, top / 3);
-          if (near < 4 && top > 2.4 && side / near < half * aspect * 1.4) score -= top;
-        }
-        // An AC at the far end makes the place easy to recognise
-        if (balcony.obstructions.some(({ type, bounds: b }) => type === 'ac_unit' && ((along ? b.x + b.width / 2 : b.z + b.depth / 2) * size - at) * facing > 5)) score += 1;
-        if (score > best.score) best = { score, at, from, facing, focus };
+    // Up to 5 ft past the end wall, which is hidden from that side
+    for (let step = -5; step <= Math.min(size * 0.5, 7); step += 0.75) {
+      for (const share of [0.2, 0.32, 0.44, 0.56, 0.68, 0.8]) {
+        const from = { a: facing > 0 ? step : size - step, y: eye, c: across * share };
+        const seen = units.map(({ points }) => points.map((p) => {
+          const ahead = (p.a - from.a) * facing;
+          return ahead > 0.5 ? { p, turn: Math.atan2(p.c - from.c, ahead), tilt: Math.atan2(p.y - eye, Math.hypot(ahead, p.c - from.c)) } : null;
+        }));
+        const ahead = seen.flat().filter((p) => p !== null);
+        // Aim at the middle of everything in front, without staring at the floor or the wall
+        const middle = (values: number[]) => (values.length ? (Math.min(...values) + Math.max(...values)) / 2 : 0);
+        const turn = clamp(middle(ahead.map((p) => p.turn)), -0.4, 0.4);
+        const tilt = clamp(middle(ahead.map((p) => p.tilt)) + 0.06, -0.38, -0.08);
+        const shown = seen.map((points, own) => points.filter((s) => {
+          if (!s) return false;
+          const flat = Math.cos(s.tilt), forward = flat * Math.cos(s.turn - turn), rise = Math.sin(s.tilt);
+          const depth = forward * Math.cos(tilt) + rise * Math.sin(tilt), y = (rise * Math.cos(tilt) - forward * Math.sin(tilt)) / depth / half;
+          const x = (flat * Math.sin(s.turn - turn)) / depth / half / aspect;
+          return depth > 0 && Math.abs(x) < CLEAR.side && y > CLEAR.bottom && y < CLEAR.top && !units.some((unit, i) => i !== own && blocks(unit, from, s.p));
+        }).length / points.length);
+        let score = (shown.reduce((sum, part) => sum + part, 0) / Math.max(1, units.length)) * 10;
+        // All else equal: near the plants, between the wall and the railing, with the AC in view
+        score -= Math.max(0, -step) * 0.12 + Math.max(0, -step - 3) * 0.3 + Math.abs(share - 0.56) * 1.2;
+        const close = units.filter((u) => u.y1 > 2.4 && u.a1 > from.a - 3 && u.a0 < from.a + 3 && ((u.a0 + u.a1) / 2 - from.a) * facing > 0 && Math.abs((u.c0 + u.c1) / 2 - from.c) < 2.5);
+        score -= close.length * 1.5;
+        // On a deep balcony, looking out beats looking in at the house wall
+        if (!along && facing < 0) score -= 1.5;
+        if (balcony.obstructions.some(({ type, bounds: b }) => type === 'ac_unit' && ((along ? b.x + b.width / 2 : b.z + b.depth / 2) * size - from.a) * facing > 5)) score += 0.5;
+        if (!best || score > best.score) best = { score, from, to: { a: from.a + facing * Math.cos(turn) * 6, y: eye + Math.tan(tilt) * 6, c: from.c + Math.sin(turn) * 6 } };
       }
     }
   }
-  const { at, from, facing, focus } = best, ahead = Math.max(3, Math.abs(focus - at));
-  const tall = units.filter(({ top }) => top > tallest - 0.6);
-  const middle = tall.length ? tall.reduce((sum, { c }) => sum + c, 0) / tall.length : across / 2;
-  return { position: point(at, eye, from), target: point(at + facing * ahead, eye - ahead * 0.17, across / 2 + (middle - across / 2) * 0.55), fov };
+  return { position: point(best!.from), target: point(best!.to), fov };
 }
 
 /** Where the sun stands, seen from the middle of the balcony. It is always on the railing side. */

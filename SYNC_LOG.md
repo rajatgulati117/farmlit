@@ -278,3 +278,8 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
 - Tested on the Mac: 0 of 4 photos finished before the fix, 3 of 3 after it, in 108 to 150 s. Leaving six photos half-way does not slow the 3D view.
 - 3D view on the Mac: opens in about 1.5 s (was 5 s) and turns at 22 to 25 frames a second.
 - **Antigravity, a bug for you (not fixed):** without Supabase keys, a saved plan is lost on reload. `SupabaseSessionSync.tsx` calls `setAuthReady(true)` before `page.tsx` calls `persist.rehydrate()`, so the starting state overwrites the saved one.
+
+[2026-12-27 20:53] [Claude Code] Built: **The opening 3D view shows every unit** | Why: in the demo plan most of the crate was below the screen | Files: `src/components/three/real/framing.ts` | Next/Needs: nothing
+
+- `insideView` now works out how much of each unit is in the clear part of the picture, away from the buttons and not behind another unit, and stands where that is highest. It takes a few milliseconds on a balcony and about 0.1 s on a 20 x 14 ft terrace with 28 units.
+- On very full balconies the nearest crates can still run off the bottom edge.
