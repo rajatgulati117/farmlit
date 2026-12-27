@@ -76,31 +76,41 @@ interface Walkway {
   doors: number[][];
   /** How many columns along the length a person can walk to in the empty balcony */
   span: number;
+  /** See `reachableFrom` */
+  within: Map<string, number[][]>;
 }
 
 /** Plants may not cut off more of the balcony's length than this leaves open */
 const OPEN_LENGTH_SHARE = 0.7;
 function columnSpan(reached: Uint8Array, columns: number): number {
-  let low = columns, high = -1;
-  for (let cell = 0; cell < reached.length; cell++) {
-    if (!reached[cell]) continue;
-    low = Math.min(low, cell % columns);
-    high = Math.max(high, cell % columns);
-  }
+  const isReached = (column: number) => {
+    for (let cell = column; cell < reached.length; cell += columns) if (reached[cell]) return true;
+    return false;
+  };
+  let low = 0, high = columns - 1;
+  while (low <= high && !isReached(low)) low++;
+  while (high > low && !isReached(high)) high--;
   return high - low + 1;
 }
 
 const cellX = (column: number) => WALKWAY_FT / 2 + column * STEP_FT;
 
-function floodFrom(starts: number[], walk: Walkway, shut: Uint8Array): Uint8Array {
+/** Every cell a person can walk to from the first open start. Runs thousands of times per plan, so it avoids allocating. */
+function floodFrom(starts: number[], { columns }: Walkway, shut: Uint8Array): Uint8Array {
   const seen = new Uint8Array(shut.length);
-  const queue = starts.filter((cell) => !shut[cell]).slice(0, 1);
-  for (const cell of queue) seen[cell] = 1;
-  for (let cell = queue.pop(); cell !== undefined; cell = queue.pop()) {
-    const column = cell % walk.columns;
-    for (const next of [column > 0 ? cell - 1 : -1, column < walk.columns - 1 ? cell + 1 : -1, cell - walk.columns, cell + walk.columns]) {
-      if (next >= 0 && next < shut.length && !shut[next] && !seen[next]) { seen[next] = 1; queue.push(next); }
-    }
+  const start = starts.find((cell) => !shut[cell]);
+  if (start === undefined) return seen;
+  const queue = new Int32Array(shut.length);
+  let waiting = 1;
+  queue[0] = start;
+  seen[start] = 1;
+  while (waiting) {
+    const cell = queue[--waiting];
+    const column = cell % columns;
+    if (column > 0 && !shut[cell - 1] && !seen[cell - 1]) { seen[cell - 1] = 1; queue[waiting++] = cell - 1; }
+    if (column < columns - 1 && !shut[cell + 1] && !seen[cell + 1]) { seen[cell + 1] = 1; queue[waiting++] = cell + 1; }
+    if (cell >= columns && !shut[cell - columns] && !seen[cell - columns]) { seen[cell - columns] = 1; queue[waiting++] = cell - columns; }
+    if (cell + columns < shut.length && !shut[cell + columns] && !seen[cell + columns]) { seen[cell + columns] = 1; queue[waiting++] = cell + columns; }
   }
   return seen;
 }
@@ -148,7 +158,7 @@ export function createSpace(balcony: BalconyProfile, keepOut: KeepOutZone[] = []
   const walk: Walkway = {
     columns: Math.max(0, Math.floor((length - WALKWAY_FT) / STEP_FT + 1e-6) + 1),
     rows: Math.max(0, Math.floor((width - WALKWAY_FT) / STEP_FT + 1e-6) + 1),
-    fixed: new Uint8Array(0), doors: [], span: 0,
+    fixed: new Uint8Array(0), doors: [], span: 0, within: new Map(),
   };
   walk.fixed = shutCells(
     walk,
@@ -170,35 +180,95 @@ export function createSpace(balcony: BalconyProfile, keepOut: KeepOutZone[] = []
   return { balcony, blocked, walk, step: length * width > 50 ? 0.5 : STEP_FT, spots: new Map() };
 }
 
+/**
+ * Units placed so far, as a chain: each one is the arrangement before it plus
+ * one more unit. Positions are then only compared with the newest unit, which
+ * keeps planning quick when many units stand on a large terrace.
+ */
+export interface Arrangement {
+  placed: Footprint[];
+  before?: Arrangement;
+  /** What is left free, worked out when first needed. `forget` drops it. */
+  shut?: Uint8Array;
+  path?: Uint8Array;
+  ends?: number[][];
+  free: Map<string, FreeSpots>;
+}
+interface FreeSpots {
+  spots: ScoredSpot[];
+  /** Per spot: feet touching walls or units, and total distance to the units */
+  contact: number[]; spread: number[];
+  /** Spots known to block the path. Adding more units never opens it again. */
+  blocksPath: boolean[];
+}
+export const nothingPlaced = (): Arrangement => ({ placed: [], free: new Map() });
+export const withUnit = (before: Arrangement, spot: Footprint): Arrangement => ({ placed: [...before.placed, spot], before, free: new Map() });
+/** Frees memory once nothing more will be added. It is worked out again if it is needed after all. */
+export function forget(arrangement: Arrangement): void {
+  arrangement.shut = arrangement.path = arrangement.ends = undefined;
+  arrangement.free.clear();
+}
+
+const shutBy = (walk: Walkway, at: Arrangement): Uint8Array =>
+  at.shut ??= at.before ? shutCells(walk, [at.placed.at(-1)!], shutBy(walk, at.before)) : walk.fixed;
+
+const endsBefore = (walk: Walkway, at: Arrangement): number[][] =>
+  at.ends ??= at.before ? [...endsBefore(walk, at.before), ...reachableFrom(walk, at.placed.at(-1)!)] : [];
+
+/** Every cell that can be walked to from the first door before the next unit is added. */
+function pathBefore(walk: Walkway, at: Arrangement): Uint8Array {
+  if (at.path) return at.path;
+  const shut = shutBy(walk, at);
+  const path = new Uint8Array(shut.length);
+  for (const start of walk.doors[0]) {
+    if (shut[start] || path[start]) continue;
+    floodFrom([start], walk, shut).forEach((reached, cell) => { if (reached) path[cell] = 1; });
+  }
+  return at.path = path;
+}
+
 /** True when every door still opens onto one path that reaches all the equipment. */
-export function leavesWalkway({ walk }: Space, placed: Footprint[]): boolean {
+function leavesWalkway({ walk }: Space, before: Arrangement, spot: Footprint): boolean {
   if (!walk.doors.length) return false;
-  const shut = shutCells(walk, placed, walk.fixed);
-  const first = walk.doors[0].filter((cell) => !shut[cell]);
-  const seen = new Uint8Array(shut.length);
+  const shut = shutCells(walk, [spot], shutBy(walk, before));
+  const ends = [...endsBefore(walk, before), ...reachableFrom(walk, spot)];
+  // Quick check first: the path can only shrink, so a unit with no open floor left beside it is out of reach.
+  const path = pathBefore(walk, before);
+  if (!ends.every((cells) => cells.some((cell) => path[cell] && !shut[cell]))) return false;
   // A door can open onto two pockets; the path has to be one of them.
-  for (const start of first) {
-    if (seen[start]) continue;
+  let tried: Uint8Array[] = [];
+  for (const start of walk.doors[0]) {
+    if (shut[start] || tried.some((pocket) => pocket[start])) continue;
     const reached = floodFrom([start], walk, shut);
-    reached.forEach((value, cell) => { if (value) seen[cell] = 1; });
-    if (!walk.doors.every((door) => door.some((cell) => reached[cell]))) continue;
-    if (columnSpan(reached, walk.columns) < walk.span * OPEN_LENGTH_SHARE) continue;
-    if (placed.every((item) => endsOf(item).every(([x, z]) => {
-      const range = REACH_FT + WALKWAY_FT / 2;
-      const first = (at: number) => Math.max(0, Math.ceil((at - range - WALKWAY_FT / 2) / STEP_FT));
-      const last = (at: number, count: number) => Math.min(count - 1, Math.floor((at + range - WALKWAY_FT / 2) / STEP_FT));
-      for (let row = first(z); row <= last(z, walk.rows); row++) {
-        for (let column = first(x); column <= last(x, walk.columns); column++) {
-          if (!reached[row * walk.columns + column]) continue;
-          const dx = Math.max(0, Math.abs(cellX(column) - x) - WALKWAY_FT / 2);
-          const dz = Math.max(0, Math.abs(cellX(row) - z) - WALKWAY_FT / 2);
-          if (dx * dx + dz * dz <= REACH_FT * REACH_FT) return true;
-        }
-      }
-      return false;
-    }))) return true;
+    if (walk.doors.every((door) => door.some((cell) => reached[cell])) &&
+      columnSpan(reached, walk.columns) >= walk.span * OPEN_LENGTH_SHARE &&
+      ends.every((cells) => cells.some((cell) => reached[cell]))) return true;
+    tried = [...tried, reached];
   }
   return false;
+}
+
+/** For each end of a unit, the cells where a person can stand and reach it. Computed once per position. */
+function reachableFrom(walk: Walkway, unit: Footprint): number[][] {
+  const key = `${unit.x},${unit.z},${unit.width},${unit.depth}`;
+  let ends = walk.within.get(key);
+  if (ends) return ends;
+  const range = REACH_FT + WALKWAY_FT / 2;
+  const first = (at: number) => Math.max(0, Math.ceil((at - range - WALKWAY_FT / 2) / STEP_FT));
+  const last = (at: number, count: number) => Math.min(count - 1, Math.floor((at + range - WALKWAY_FT / 2) / STEP_FT));
+  ends = endsOf(unit).map(([x, z]) => {
+    const cells: number[] = [];
+    for (let row = first(z); row <= last(z, walk.rows); row++) {
+      for (let column = first(x); column <= last(x, walk.columns); column++) {
+        const dx = Math.max(0, Math.abs(cellX(column) - x) - WALKWAY_FT / 2);
+        const dz = Math.max(0, Math.abs(cellX(row) - z) - WALKWAY_FT / 2);
+        if (dx * dx + dz * dz <= REACH_FT * REACH_FT) cells.push(row * walk.columns + column);
+      }
+    }
+    return cells;
+  });
+  walk.within.set(key, ends);
+  return ends;
 }
 
 /** The two ends of the long side, so a rail must be reachable along its whole length. */
@@ -234,16 +304,43 @@ const EDGE = 0.02;
 const touching = (from: number, to: number, otherFrom: number, otherTo: number): number =>
   Math.max(0, Math.min(to, otherTo) - Math.max(from, otherFrom));
 
-/** Feet of a unit's outline that rest against walls, the railing or other units. Snug units waste the least floor. */
-function contactFt(a: Footprint, placed: Footprint[], length: number, width: number): number {
-  const [x0, x1, z0, z1] = [a.x - a.width / 2, a.x + a.width / 2, a.z - a.depth / 2, a.z + a.depth / 2];
-  let contact = (x0 < EDGE ? a.depth : 0) + (x1 > length - EDGE ? a.depth : 0) + (z0 < EDGE ? a.width : 0) + (z1 > width - EDGE ? a.width : 0);
-  for (const b of placed) {
-    const [u0, u1, w0, w1] = [b.x - b.width / 2, b.x + b.width / 2, b.z - b.depth / 2, b.z + b.depth / 2];
-    if (Math.abs(x0 - u1) < EDGE || Math.abs(x1 - u0) < EDGE) contact += touching(z0, z1, w0, w1);
-    if (Math.abs(z0 - w1) < EDGE || Math.abs(z1 - w0) < EDGE) contact += touching(x0, x1, u0, u1);
+/** Feet of a unit's outline that rest against the walls or the railing. */
+const wallContactFt = (a: Footprint, length: number, width: number): number =>
+  (a.x - a.width / 2 < EDGE ? a.depth : 0) + (a.x + a.width / 2 > length - EDGE ? a.depth : 0) +
+  (a.z - a.depth / 2 < EDGE ? a.width : 0) + (a.z + a.depth / 2 > width - EDGE ? a.width : 0);
+
+/** Feet of a unit's outline that rest against another unit. Snug units waste the least floor. */
+function unitContactFt(a: Footprint, b: Footprint): number {
+  const gapX = Math.abs(a.x - b.x) - (a.width + b.width) / 2;
+  const gapZ = Math.abs(a.z - b.z) - (a.depth + b.depth) / 2;
+  if (gapX > EDGE || gapZ > EDGE) return 0;
+  return (Math.abs(gapX) < EDGE ? touching(a.z - a.depth / 2, a.z + a.depth / 2, b.z - b.depth / 2, b.z + b.depth / 2) : 0) +
+    (Math.abs(gapZ) < EDGE ? touching(a.x - a.width / 2, a.x + a.width / 2, b.x - b.width / 2, b.x + b.width / 2) : 0);
+}
+
+function freeSpots(space: Space, request: SpotRequest, at: Arrangement): FreeSpots {
+  const key = `${request.width}x${request.depth}x${request.clearHeightFt}`;
+  let free = at.free.get(key);
+  if (free) return free;
+  if (!at.before) {
+    const { length, width } = space.balcony.dimensionsFt;
+    const spots = openSpots(space, request);
+    free = { spots, contact: spots.map(({ spot }) => wallContactFt(spot, length, width)), spread: spots.map(() => 0), blocksPath: spots.map(() => false) };
+  } else {
+    const earlier = freeSpots(space, request, at.before);
+    const unit = at.placed.at(-1)!;
+    free = { spots: [], contact: [], spread: [], blocksPath: [] };
+    for (let i = 0; i < earlier.spots.length; i++) {
+      const { spot } = earlier.spots[i];
+      if (overlaps(spot, unit)) continue;
+      free.spots.push(earlier.spots[i]);
+      free.contact.push(earlier.contact[i] + unitContactFt(spot, unit));
+      free.blocksPath.push(earlier.blocksPath[i]);
+      free.spread.push(earlier.spread[i] + Math.hypot(unit.x - spot.x, unit.z - spot.z));
+    }
   }
-  return contact;
+  at.free.set(key, free);
+  return free;
 }
 
 export interface SpotOptions {
@@ -254,26 +351,29 @@ export interface SpotOptions {
 }
 
 /** The best free spot. Sunny spots also prefer the railing side and tight grouping. */
-export function findSpot(space: Space, request: SpotRequest, placed: Footprint[], { style = 'sunny', accept }: SpotOptions = {}): Placed | null {
-  const { length, width, height } = space.balcony.dimensionsFt;
-  if (request.clearHeightFt > height) return null;
+export function findSpot(space: Space, request: SpotRequest, at: Arrangement, { style = 'sunny', accept }: SpotOptions = {}): Placed | null {
+  if (request.clearHeightFt > space.balcony.dimensionsFt.height) return null;
+  const { spots, contact, spread, blocksPath } = freeSpots(space, request, at);
+  const count = Math.max(1, at.placed.length);
+  const scoreOf = (i: number) => (style === 'snug' ? contact[i] * 100 + spots[i].score : spots[i].score - spread[i] / count);
+  const works = (i: number) => {
+    if (blocksPath[i] || (accept && !accept(spots[i].spot))) return false;
+    blocksPath[i] = !leavesWalkway(space, at, spots[i].spot);
+    return !blocksPath[i];
+  };
 
-  const found: ScoredSpot[] = [];
-  next: for (const { spot, score } of openSpots(space, request)) {
-    let spread = 0;
-    for (const other of placed) {
-      if (overlaps(spot, other)) continue next;
-      spread += Math.hypot(other.x - spot.x, other.z - spot.z);
-    }
-    found.push({ spot, score: style === 'snug' ? contactFt(spot, placed, length, width) * 100 + score : score - spread / Math.max(1, placed.length) });
+  // The best spot usually works, so only rank the others when it does not.
+  let best = 0, bestScore = -Infinity;
+  for (let i = 0; i < spots.length; i++) {
+    const score = scoreOf(i);
+    if (score > bestScore) { best = i; bestScore = score; }
   }
-  found.sort((a, b) => b.score - a.score);
+  if (!spots.length || works(best)) return spots[best]?.spot ?? null;
+  const scores = spots.map((_, i) => scoreOf(i));
+  const ranked = scores.map((_, i) => i).sort((a, b) => scores[b] - scores[a]);
   // Try the best few, then sample the rest, so a narrow balcony still finds its free end.
-  const stride = Math.max(1, Math.ceil(found.length / MAX_TRIES));
-  for (let i = 0; i < found.length; i += i < 20 ? 1 : stride) {
-    const { spot } = found[i];
-    if ((!accept || accept(spot)) && leavesWalkway(space, [...placed, spot])) return spot;
-  }
+  const stride = Math.max(1, Math.ceil(ranked.length / MAX_TRIES));
+  for (let i = 1; i < ranked.length; i += i < 20 ? 1 : stride) if (works(ranked[i])) return spots[ranked[i]].spot;
   return null;
 }
 

@@ -9,7 +9,10 @@
  */
 import type { BalconyProfile, FarmletPlan, PlantPlacement3D } from '@/types/contracts';
 import { CROP_EXTRAS, CROP_LIST, CROPS, isCropId, type CropId, type FeedGroup } from '@/data/crops';
-import { createSpace, findSpot, round, sunHoursAt, usableFloorSqFt, zoneAt, type Placed, type Space } from './layout';
+import {
+  createSpace, findSpot, forget, nothingPlaced, round, sunHoursAt, usableFloorSqFt, withUnit, zoneAt,
+  type Arrangement, type Placed, type Space,
+} from './layout';
 import {
   billOfMaterials, buildKit, KIT_LITERS, kitSizes, needsSocket, PITCH_CM, plumbingFor, structuresFor, systemOf,
   wattHoursPerDay, type KitCounts, type KitType, type PlacedKit,
@@ -39,6 +42,8 @@ const EQUALLY_FULL = 0.95;
 const MAX_FILL_UNITS = 30;
 /** Buckets hold one plant each but save the most, so try giving a few of them the best light */
 const STARTING_BUCKETS = 3;
+/** Up to this many towers, every number of them is tried */
+const LONG_CHAIN = 8;
 const HEAVY_WATER_LITRES = 100;
 const MAX_KITS: KitCounts = { crate: 4, tower: 3, rail: 2, bucket: 8 };
 /** `paybackWeeks` when a plan never pays for itself; JSON cannot carry Infinity */
@@ -297,7 +302,7 @@ function search(space: Space, brief: Brief): { candidates: Candidate[]; fitted: 
   const candidates: Candidate[] = [];
   let fitted = false;
 
-  const explore = (order: KitType[], kits: PlacedKit[]) => {
+  const explore = (order: KitType[], kits: PlacedKit[], at: Arrangement) => {
     if (kits.length) {
       const sun = podSun(balcony, kits);
       const hasAirChoice = balcony.hasPowerOutletNearby && kits.some((kit) => !needsSocket(kit.type));
@@ -313,18 +318,27 @@ function search(space: Space, brief: Brief): { candidates: Candidate[]; fitted: 
       // Two feed strengths can leave part of one tank spare, hence the margin.
       if (type !== 'bucket' && leafySlots >= limits.leafyPods + 6) continue;
       for (const size of kitSizes(type, ceiling)) {
-        const spot = findSpot(space, size, kits.map((kit) => kit.spot));
+        const spot = findSpot(space, size, at);
         if (!spot) continue;
         fitted = true;
-        explore(order, [...kits, buildKit(type, spot, ceiling)]);
+        explore(order, [...kits, buildKit(type, spot, ceiling)], withUnit(at, spot));
         break;
       }
     }
   };
-  explore(['bucket', 'rail', 'tower', 'crate'], []);
-  if (limits.bucket && limits.leafyPods) explore(['rail', 'tower', 'crate', 'bucket'], []);
+  explore(['bucket', 'rail', 'tower', 'crate'], [], nothingPlaced());
+  if (limits.bucket && limits.leafyPods) explore(['rail', 'tower', 'crate', 'bucket'], [], nothingPlaced());
   return { candidates, fitted };
 }
+
+/** Each unit is built once per position, with the light its darkest plant gets */
+interface Unit extends PlacedKit { darkest: number }
+/**
+ * Units on the floor and every unit tried next. Different budgets, care times
+ * and pumps lead to the same positions, so each position is searched once.
+ */
+interface Branch { kits: Unit[]; at: Arrangement; next: Map<string, Branch | null> }
+const emptyFloor = (): Branch => ({ kits: [], at: nothingPlaced(), next: new Map() });
 
 interface Filled { plans: Candidate[]; hitUnitLimit: boolean }
 
@@ -333,9 +347,10 @@ interface Filled { plans: Candidate[]; hitUnitLimit: boolean }
  * starts with a few buckets and then towers (or rails where towers cannot go),
  * and fills what is left with smaller units until space, budget or care time
  * runs out. Money can go further on crates, so with a limit in play every
- * number of towers is tried.
+ * number of towers is tried. Pass the same `floor` to compare briefs that
+ * differ only in budget or care time.
  */
-function fill(space: Space, brief: Brief): Filled {
+function fill(space: Space, brief: Brief, floor: Branch): Filled {
   const { balcony } = space;
   const ceiling = balcony.dimensionsFt.height;
   const { budget, careMinutes: maxMinutes } = brief;
@@ -345,8 +360,6 @@ function fill(space: Space, brief: Brief): Filled {
   };
   const needs: Record<KitType, number> = { crate: hoursNeeded('crate'), tower: hoursNeeded('tower'), rail: hoursNeeded('rail'), bucket: hoursNeeded('bucket') };
 
-  /** Each unit is built once per position, with the light its darkest plant gets */
-  interface Unit extends PlacedKit { darkest: number }
   const built = new Map<string, Unit>();
   const unitAt = (type: KitType, spot: Placed): Unit => {
     const key = `${type}${spot.x},${spot.z},${spot.width},${spot.depth}`;
@@ -370,7 +383,8 @@ function fill(space: Space, brief: Brief): Filled {
   for (const aired of airOptions) {
     for (const style of ['snug', 'sunny'] as const) {
       let limited = false;
-      const add = (kits: Unit[], type: KitType): Unit[] | null => {
+      const add = (from: Branch, type: KitType): Branch | null => {
+        const { kits } = from;
         if (!brief.allowed[type] || needs[type] === Infinity) return null;
         if (kits.length >= MAX_FILL_UNITS) { hitUnitLimit = true; return null; }
         for (const size of kitSizes(type, ceiling)) {
@@ -378,25 +392,35 @@ function fill(space: Space, brief: Brief): Filled {
           const tooDear = budget > 0 && setupCost(sample, aired, 1) > budget;
           const tooLong = maxMinutes > 0 && Math.round(careMinutes(sample, sample.map(({ pods }) => pods.length))) > maxMinutes;
           if (tooDear || tooLong) { limited = true; continue; }
-          const spot = findSpot(space, size, kits.map((kit) => kit.spot), {
-            style,
-            // Every plant must get enough light, including those the new unit would shade.
-            accept: (at) => {
-              const unit = unitAt(type, at);
-              return lit(unit, isShaded(unit, kits)) && kits.every((kit) => !shades(unit, kit) || lit(kit, true));
-            },
-          });
-          if (spot) return [...kits, unitAt(type, spot)];
+          const key = `${style}${type}${size.width}`;
+          let next = from.next.get(key);
+          if (next === undefined) {
+            const spot = findSpot(space, size, from.at, {
+              style,
+              // Every plant must get enough light, including those the new unit would shade.
+              accept: (at) => {
+                const unit = unitAt(type, at);
+                return lit(unit, isShaded(unit, kits)) && kits.every((kit) => !shades(unit, kit) || lit(kit, true));
+              },
+            });
+            next = spot && { kits: [...kits, unitAt(type, spot)], at: withUnit(from.at, spot), next: new Map() };
+            from.next.set(key, next);
+          }
+          if (next) return next;
         }
         return null;
       };
-      const finish = (kits: Unit[], types: KitType[]) => {
-        let all = kits;
-        for (const type of types) for (let more = add(all, type); more; more = add(all, type)) all = more;
-        if (all.length) found.set(`${aired}${all.map(({ type, spot }) => `${type}${spot.x},${spot.z}`).join()}`, { kits: all, aired });
+      /** Fills what is left after `from`, and returns how many plants that makes. */
+      const finish = (from: Branch, types: KitType[]): number => {
+        let all = from;
+        const added: Branch[] = [];
+        for (const type of types) for (let more = add(all, type); more; more = add(all, type)) added.push(all = more);
+        for (const { at } of added) forget(at);
+        if (all.kits.length) found.set(`${aired}${all.kits.map(({ type, spot }) => `${type}${spot.x},${spot.z}`).join()}`, { kits: all.kits, aired });
+        return podsIn(all.kits);
       };
 
-      let start: Unit[] = [];
+      let start = floor;
       for (let buckets = 0; buckets <= STARTING_BUCKETS; buckets++) {
         const canTower = add(start, 'tower') !== null;
         const [main, rest]: [KitType, KitType[]] = canTower ? ['tower', ['rail', 'crate', 'bucket']] : ['rail', ['crate', 'bucket']];
@@ -405,7 +429,14 @@ function fill(space: Space, brief: Brief): Filled {
         for (let more = add(start, main); more; more = add(more, main)) chain.push(more);
         // With no limit reached, only the branches with the most large units can be the fullest.
         const branches = limited || budget > 0 || maxMinutes > 0 ? chain : chain.slice(-2);
-        for (const branch of branches) finish(branch, rest);
+        // A long chain only happens on a large terrace. Try every few, then all those near the fullest.
+        const step = branches.length > LONG_CHAIN ? Math.ceil(branches.length / LONG_CHAIN) + 1 : 1;
+        const plants = new Map<number, number>();
+        const tryBranch = (i: number) => { if (branches[i] && !plants.has(i)) plants.set(i, finish(branches[i], rest)); };
+        for (let i = branches.length - 1; i >= 0; i -= step) tryBranch(i);
+        tryBranch(0);
+        const [fullest] = [...plants].reduce((a, b) => (b[1] > a[1] ? b : a));
+        for (let i = fullest - step + 1; i < fullest + step; i++) tryBranch(i);
         const next = add(start, 'bucket');
         if (!next) break;
         start = next;
@@ -598,7 +629,8 @@ export function designFarmlet(balcony: BalconyProfile, consume: PlannerHousehold
   const brief = readBrief(balcony, consume, ask);
   const space = createSpace(balcony, ask.extraKeepOutZones);
   const { candidates, fitted } = search(space, brief);
-  const { plans: filled, hitUnitLimit } = fill(space, brief);
+  const floor = emptyFloor();
+  const { plans: filled, hitUnitLimit } = fill(space, brief, floor);
   if (!candidates.length && !filled.length && !fitted) return { status: 'no_space', message: EMPTY.no_space, plans: [] };
 
   const within = (plans: Candidate[]) => {
@@ -628,7 +660,7 @@ export function designFarmlet(balcony: BalconyProfile, consume: PlannerHousehold
     };
   }
 
-  const limit = fullest ? whatStopsMore(space, brief, fullest, hitUnitLimit) : '';
+  const limit = fullest ? whatStopsMore(space, brief, floor, fullest, hitUnitLimit) : '';
   const saving = usable.filter(({ netInr }) => netInr > 0);
   if (!saving.length) {
     const plan = fullest ?? pickBest(usable, ({ netInr }) => netInr)!;
@@ -656,8 +688,8 @@ export function designFarmlet(balcony: BalconyProfile, consume: PlannerHousehold
 }
 
 /** Says in one sentence why the fullest plan holds no more plants. */
-function whatStopsMore(space: Space, brief: Brief, fullest: Candidate, hitUnitLimit: boolean): string {
-  const without = (change: Partial<Brief>) => pickFullest(fill(space, { ...brief, ...change }).plans);
+function whatStopsMore(space: Space, brief: Brief, floor: Branch, fullest: Candidate, hitUnitLimit: boolean): string {
+  const without = (change: Partial<Brief>) => pickFullest(fill(space, { ...brief, ...change }, floor).plans);
   const richer = brief.budget > 0 ? without({ budget: 0 }) : undefined;
   const easier = brief.careMinutes ? without({ careMinutes: 0 }) : undefined;
   const gain = (plan?: Candidate) => (plan && plan.plants > fullest.plants * 1.05 ? plan.plants : 0);

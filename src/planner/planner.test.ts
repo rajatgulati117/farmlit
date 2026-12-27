@@ -83,6 +83,15 @@ test('more money or a bigger balcony never means fewer plants', () => {
   assert.deepEqual(bySize, [...bySize].sort((a, b) => a - b));
 });
 
+test('a large terrace with a large budget is planned quickly and still filled', () => {
+  const started = performance.now();
+  const [plan] = generateFarmletPlans(open(20, 14), { ...household, monthlyBudgetCapInr: 100_000 });
+  const seconds = (performance.now() - started) / 1000;
+  // This once took 17 to 23 seconds. It now takes about 2 here, so 7 leaves room for a slow computer.
+  assert.ok(seconds < 7, `took ${seconds.toFixed(1)} seconds`);
+  assert.ok(plan.space.plants >= 520, `${plan.space.plants} plants`);
+});
+
 test('a plan that grows more than the family eats says so', () => {
   const [plan] = generateFarmletPlans(open(12, 5), roomy);
   assert.ok(plan.surplusPercent > 50);
