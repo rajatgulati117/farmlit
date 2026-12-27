@@ -262,3 +262,4 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
 
 - Floor, plaster and plastic textures are now 1 MB of saved files instead of being drawn on every load. They are our own drawings. They load together with the models and the light file.
 - Cloud machine without a graphics chip, production build: 10.6 s before, 5.4 to 5.7 s now. Building the scene fell from 4.8 s to about 0.5 s; the rest is mostly the first drawing.
+- `ViewErrorBoundary.tsx`: if a file for the 3D view does not load, only that view shows a message with a reload button. Before, the whole page failed.

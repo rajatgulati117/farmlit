@@ -29,6 +29,7 @@ import type {
 import type { CameraPreset, InspectedItem } from '@/store/useFarmletStore';
 import { SculptedPlantMesh } from './SculptedMeshes';
 import { GlbSlot, type ModelSlot } from './ModelLoader';
+import { ViewErrorBoundary } from './ViewErrorBoundary';
 import { describeStructure } from './inspect';
 import { isTouch } from './real/device';
 import {
@@ -449,7 +450,15 @@ function PlanTransitionGroup({
   );
 }
 
-export function BalconyScene({
+export function BalconyScene(props: BalconySceneProps) {
+  return (
+    <ViewErrorBoundary>
+      <BalconyCanvas {...props} />
+    </ViewErrorBoundary>
+  );
+}
+
+function BalconyCanvas({
   balcony,
   plan,
   crops,
