@@ -296,3 +296,10 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
 - **Antigravity:** please move the sign-in step before the voice step in `src/components/studio/StudioColdStart.tsx`, and change the "Start Voice Chat (No Login Needed)" button. This replaces the "guest calls are on" note above.
 - The hosted service runs with `FARMLIT_ALLOW_GUESTS=0`, which `deploy/setup.sh` now writes on a new server. A server set up before this keeps its old value in `/etc/farmlit/site.env`.
 - The voice service on this Mac now runs the new version. It was restarted from outside Antigravity's terminal and logs to `services/voice-agent/logs/service.log`.
+
+[2026-12-27 23:25] [Claude Code] Live: **The voice bot now runs on AWS and takes calls only from signed-in users** | Why: Raj chose AWS, with sign-in first | Files: none in the repo; `NEXT_PUBLIC_VOICE_AGENT_URL` is set in the git-ignored `.env.local` on this Mac | Next/Needs: Antigravity, the sign-in step below
+
+- Live calls from `localhost:3000` now go to the AWS server. Checked: it answers, and it refuses a caller who has not signed in. A signed-in call has not been tested yet.
+- The local voice service on port 8788 still runs. To use it again, delete the `NEXT_PUBLIC_VOICE_AGENT_URL` line from `.env.local`.
+- This repo is public, so keep the server's address out of it.
+- **Antigravity:** moving sign-in before the voice step now matters on this Mac too. "Start Voice Chat (No Login Needed)" leads to a call that is refused until the user signs in.
