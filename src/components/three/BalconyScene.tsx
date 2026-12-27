@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import {
@@ -29,6 +29,9 @@ import type {
 import type { CameraPreset, InspectedItem } from '@/store/useFarmletStore';
 import { SculptedPlantMesh } from './SculptedMeshes';
 import { GlbSlot, type ModelSlot } from './ModelLoader';
+import { describeStructure } from './inspect';
+import { isTouch } from './real/device';
+import { RealFarm } from './real/RealFarm';
 
 interface BalconySceneProps {
   balcony: BalconyProfile;
@@ -99,6 +102,26 @@ function computeAssemblyBounds(plan: FarmletPlan) {
   };
 }
 
+/** The real view shows grown plants and the balcony around them, so it needs a wider frame */
+function frameBalcony(
+  bounds: ReturnType<typeof computeAssemblyBounds>,
+  balcony: BalconyProfile,
+  plan: FarmletPlan,
+  crops: Record<string, CropSpec>
+) {
+  const height = plan.placements.reduce(
+    (top, { cropId, positionFt }) =>
+      Math.max(top, positionFt.y + (crops[cropId]?.visual.canopyHeightCm ?? 25) / 30.48),
+    bounds.height
+  );
+  const { length, width } = balcony.dimensionsFt;
+  return {
+    ...bounds,
+    height,
+    radius: Math.max(bounds.radius, height * 0.65, Math.min(6, Math.max(length, width) * 0.36)),
+  };
+}
+
 function StudioCameraRig({
   bounds,
   cameraPreset,
@@ -110,18 +133,20 @@ function StudioCameraRig({
   cameraRequestNonce: number;
   planId: string;
 }) {
-  const { camera } = useThree();
+  const { camera, invalidate } = useThree();
+  const aspect = useThree(({ size }) => size.width / size.height);
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const animatingRef = useRef(false);
   const lookY = bounds.height * 0.45;
-  const dist = Math.max(5.2, bounds.radius * 3.1);
+  // A narrow phone screen needs more distance to fit the same width
+  const dist = Math.max(5.2, bounds.radius * 3.1) * Math.min(1.8, Math.max(1, 1.05 / aspect));
 
   const targetPos = useRef(new THREE.Vector3(dist * 0.72, lookY + dist * 0.36, dist * 0.78));
   const targetLook = useRef(new THREE.Vector3(0, lookY, 0));
 
   useEffect(() => {
     if (cameraPreset === 'blueprint') {
-      targetPos.current.set(0, Math.max(7.5, dist * 1.45), 0.01);
+      targetPos.current.set(0, Math.max(7.5, dist * 1.45), dist * 0.04);
       targetLook.current.set(0, 0.2, 0);
     } else if (cameraPreset === 'plumbing') {
       targetPos.current.set(dist * 0.48, bounds.height * 0.32, dist * 0.56);
@@ -134,11 +159,13 @@ function StudioCameraRig({
       targetLook.current.set(0, lookY, 0);
     }
     animatingRef.current = true;
-  }, [cameraPreset, cameraRequestNonce, planId, dist, lookY, bounds.height]);
+    invalidate();
+  }, [cameraPreset, cameraRequestNonce, planId, dist, lookY, bounds.height, invalidate]);
 
   useFrame((_, delta) => {
     if (!animatingRef.current || !controlsRef.current) return;
-    const step = Math.min(1, delta * 5.5);
+    // Frames are drawn on demand, so the first step can follow a long pause
+    const step = Math.min(0.25, delta * 5.5);
     camera.position.lerp(targetPos.current, step);
     controlsRef.current.target.lerp(targetLook.current, step);
     controlsRef.current.update();
@@ -147,8 +174,12 @@ function StudioCameraRig({
       camera.position.distanceTo(targetPos.current) < 0.04 &&
       controlsRef.current.target.distanceTo(targetLook.current) < 0.04
     ) {
+      camera.position.copy(targetPos.current);
+      controlsRef.current.target.copy(targetLook.current);
+      controlsRef.current.update();
       animatingRef.current = false;
     }
+    invalidate();
   });
 
   return (
@@ -156,7 +187,7 @@ function StudioCameraRig({
       ref={controlsRef}
       target={[0, lookY, 0]}
       minDistance={2.8}
-      maxDistance={18}
+      maxDistance={Math.max(18, dist * 1.6)}
       maxPolarAngle={Math.PI / 2 - 0.03}
       enableDamping
       dampingFactor={0.08}
@@ -393,10 +424,6 @@ function HydroStructureMesh({
     positionFt,
     sizeFt,
     systemType,
-    label,
-    podCount,
-    reservoirLiters,
-    pumpSpec,
     rotationYDeg = 0,
   } = structure;
 
@@ -413,21 +440,7 @@ function HydroStructureMesh({
 
   const handleSelect = (e: { stopPropagation: () => void }) => {
     e.stopPropagation();
-    onInspect({
-      kind: 'structure',
-      title: label,
-      subtitle: `${systemType.replace(/_/g, ' ').toUpperCase()} · ${podCount} pods`,
-      stats: [
-        { label: 'Reservoir', value: `${reservoirLiters} L` },
-        { label: 'Pump', value: `${pumpSpec.watts}W · ${pumpSpec.gph} GPH` },
-        { label: 'Schedule', value: pumpSpec.timerSchedule },
-        {
-          label: 'Footprint',
-          value: `${sizeFt.width.toFixed(1)} × ${sizeFt.depth.toFixed(1)} ft`,
-        },
-      ],
-      note: pumpSpec.modelLabel,
-    });
+    onInspect(describeStructure(structure));
   };
 
   const structureSlot: ModelSlot =
@@ -489,6 +502,7 @@ function PlanTransitionGroup({
 }
 
 export function BalconyScene({
+  balcony,
   plan,
   crops,
   xrayMode,
@@ -500,92 +514,113 @@ export function BalconyScene({
   const sunPosition = useMemo(() => getSunPosition(sunHourOfDay), [sunHourOfDay]);
   const bounds = useMemo(() => computeAssemblyBounds(plan), [plan]);
 
+  const frame = useMemo(
+    () => (xrayMode ? bounds : frameBalcony(bounds, balcony, plan, crops)),
+    [xrayMode, bounds, balcony, plan, crops]
+  );
+  const centre = useMemo(() => ({ x: bounds.centerX, z: bounds.centerZ }), [bounds]);
+  const touch = useMemo(isTouch, []);
+  const [ready, setReady] = useState(false);
+  const markReady = useCallback(() => setReady(true), []);
+
   const bgClass = xrayMode
     ? 'bg-gradient-to-b from-[#f0f9ff] via-[#e8f4fc] to-[#e0f2fe]'
     : 'bg-gradient-to-b from-[#ffffff] via-[#f8f9fb] to-[#f2f4f7]';
 
   return (
-    <div className={`h-full w-full transition-colors duration-500 ${bgClass}`}>
+    <div className={`relative h-full w-full transition-colors duration-500 ${bgClass}`}>
       <Canvas
         shadows
-        dpr={[1, 2]}
+        dpr={touch ? [1, 1.5] : [1, 2]}
+        // X-Ray has moving water; the real view only redraws when it changes
+        frameloop={xrayMode ? 'always' : 'demand'}
         gl={{ antialias: true }}
         camera={{ position: [5.5, 4.2, 6.2], fov: 32 }}
         onPointerMissed={() => onInspect(null)}
       >
-        <color attach="background" args={[xrayMode ? '#eef7fe' : '#f6f7f9']} />
+        {xrayMode ? (
+          <>
+            <color attach="background" args={['#eef7fe']} />
 
-        {/* Clean Bright Studio Softbox Environment Lighting */}
-        <Environment
-          preset="studio"
-          environmentIntensity={xrayMode ? 0.5 : 0.75}
-        />
+            {/* Clean Bright Studio Softbox Environment Lighting */}
+            <Environment preset="studio" environmentIntensity={0.5} />
 
-        <hemisphereLight
-          args={
-            xrayMode
-              ? ['#e0f2fe', '#cbd5e1', 0.85]
-              : ['#ffffff', '#e5e7eb', 0.85]
-          }
-        />
-        <directionalLight
-          position={sunPosition}
-          intensity={xrayMode ? 0.9 : 1.85}
-          color={xrayMode ? '#e0f2fe' : '#fff8ec'}
-          castShadow
-          shadow-mapSize-width={1024}
-          shadow-mapSize-height={1024}
-          shadow-bias={-0.0004}
-        />
-        {/* Subtle Rim Light to Pop the Hydroponic Silhouette */}
-        <directionalLight
-          position={[-6, 4, -5]}
-          intensity={xrayMode ? 0.4 : 0.65}
-          color={xrayMode ? '#38bdf8' : '#e0f2fe'}
-        />
-
-        <StudioPedestal bounds={bounds} xrayMode={xrayMode} />
-
-        {/* Centered Hydroponic Assembly */}
-        <PlanTransitionGroup
-          planId={plan.id}
-          offsetX={bounds.centerX}
-          offsetZ={bounds.centerZ}
-        >
-          {plan.structures.map((structure) => (
-            <HydroStructureMesh
-              key={structure.id}
-              structure={structure}
-              xrayMode={xrayMode}
-              onInspect={onInspect}
+            <hemisphereLight
+              args={['#e0f2fe', '#cbd5e1', 0.85]}
             />
-          ))}
-
-          {xrayMode && plan.plumbing && (
-            <PlumbingXrayOverlay plumbing={plan.plumbing} />
-          )}
-
-          {plan.placements.map((placement) => (
-            <SculptedPlantMesh
-              key={placement.podId}
-              placement={placement}
-              crop={crops[placement.cropId]}
-              xrayMode={xrayMode}
-              onInspect={onInspect}
+            <directionalLight
+              position={sunPosition}
+              intensity={0.9}
+              color="#e0f2fe"
+              castShadow
+              shadow-mapSize-width={1024}
+              shadow-mapSize-height={1024}
+              shadow-bias={-0.0004}
             />
-          ))}
-        </PlanTransitionGroup>
+            {/* Subtle Rim Light to Pop the Hydroponic Silhouette */}
+            <directionalLight
+              position={[-6, 4, -5]}
+              intensity={0.4}
+              color="#38bdf8"
+            />
 
-        <ContactShadows
-          position={[0, 0.002, 0]}
-          opacity={xrayMode ? 0.35 : 0.42}
-          scale={14}
-          blur={2.4}
-          far={8}
-        />
+            <StudioPedestal bounds={bounds} xrayMode />
+
+            {/* Centered Hydroponic Assembly */}
+            <PlanTransitionGroup
+              planId={plan.id}
+              offsetX={bounds.centerX}
+              offsetZ={bounds.centerZ}
+            >
+              {plan.structures.map((structure) => (
+                <HydroStructureMesh
+                  key={structure.id}
+                  structure={structure}
+                  xrayMode
+                  onInspect={onInspect}
+                />
+              ))}
+
+              {plan.plumbing && (
+                <PlumbingXrayOverlay plumbing={plan.plumbing} />
+              )}
+
+              {plan.placements.map((placement) => (
+                <SculptedPlantMesh
+                  key={placement.podId}
+                  placement={placement}
+                  crop={crops[placement.cropId]}
+                  xrayMode
+                  onInspect={onInspect}
+                />
+              ))}
+            </PlanTransitionGroup>
+
+            <ContactShadows
+              position={[0, 0.002, 0]}
+              opacity={0.35}
+              scale={14}
+              blur={2.4}
+              far={8}
+            />
+          </>
+        ) : (
+          <Suspense fallback={null}>
+            <RealFarm
+              balcony={balcony}
+              plan={plan}
+              crops={crops}
+              sunHourOfDay={sunHourOfDay}
+              sunPosition={sunPosition}
+              centre={centre}
+              onInspect={onInspect}
+              onReady={markReady}
+            />
+          </Suspense>
+        )}
 
         <StudioCameraRig
-          bounds={bounds}
+          bounds={frame}
           cameraPreset={cameraPreset}
           cameraRequestNonce={cameraRequestNonce}
           planId={plan.id}
@@ -594,17 +629,23 @@ export function BalconyScene({
         <EffectComposer multisampling={4}>
           <N8AO
             aoRadius={0.55}
-            intensity={xrayMode ? 1.2 : 1.8}
-            distanceFalloff={0.85}
+            intensity={xrayMode ? 1.2 : 2.6}
+            distanceFalloff={xrayMode ? 0.85 : 0.6}
+            aoSamples={touch ? 8 : 16}
           />
           <Bloom
             luminanceThreshold={1.05}
             mipmapBlur
-            intensity={xrayMode ? 0.65 : 0.22}
+            intensity={xrayMode ? 0.65 : 0.1}
           />
           <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
         </EffectComposer>
       </Canvas>
+      {!ready && !xrayMode && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#f5f6f8] text-xs text-gray-600" role="status">
+          Setting up your balcony...
+        </div>
+      )}
     </div>
   );
 }

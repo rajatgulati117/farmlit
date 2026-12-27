@@ -235,3 +235,13 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
   - **Dr. Spinach (`src/components/coach/DrSpinachPanel.tsx`):**
     - Instant leaf diagnosis with Bulbul remedy + Supabase history, plus interactive filterable **Signs to Look For** visual field guide.
 - **Boundary Respected:** Zero edits to `src/components/three/*` or `src/app/api/render/concept/route.ts` while Claude Code works on CAD rendering.
+
+[2026-12-27 15:50] [Claude Code] Built: **The live 3D view now looks close to a photo, on the family's own balcony** | Why: Raj picked "A, then B" | Files: `src/components/three/real/` (new), `src/components/three/{BalconyScene.tsx,inspect.ts}`, `public/env/outdoors.hdr` | Next/Needs: a Photo button (B) replaces the saved example pictures next; Antigravity, please stay off `src/components/three/` until then
+
+- `real/plants.ts` grows all 16 crops in code, three variants each. No plant files to download or license. `detail` drops as the plan gets fuller, and on touch devices.
+- `real/balcony.ts` builds the balcony from `BalconyProfile`: size, doors on the nearest wall, AC, ledges, beams, pillars, drain and other items, using `heightFt` when the scan has it. Walls between the camera and the plants are hidden.
+- `real/equipment-parts.ts` puts realistic materials on the CAD models. Shorter rails and towers lose holes or tiers instead of being squashed, so plants stay in their holes.
+- X-Ray keeps the old drawing. Camera buttons, tapping and the hour slider work as before; items from the scan can now be tapped too.
+- The view only redraws when something changes, so it no longer uses the graphics chip while idle.
+- `public/env/outdoors.hdr` is Poly Haven "Forest Slope" (CC0), made smaller. The normal view no longer loads its light from a CDN; X-Ray still does.
+- Known: planning a 20 x 14 ft terrace took about 23 s on a cloud machine and blocks the page meanwhile. That is the planner, not this view.
