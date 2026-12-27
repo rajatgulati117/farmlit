@@ -55,7 +55,7 @@ export function StudioColdStart() {
         });
         if (error) throw error;
         if (data.session) {
-          setStudioPhase('bill');
+          setStudioPhase(voiceCompleted ? 'bill' : 'voice');
         } else {
           setAuthInfo(
             'Account created! Check your email to confirm, or sign in with your password.'
@@ -67,7 +67,7 @@ export function StudioColdStart() {
           password,
         });
         if (error) throw error;
-        setStudioPhase('bill');
+        setStudioPhase(voiceCompleted ? 'bill' : 'voice');
       }
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Sign-in failed.');
@@ -115,6 +115,28 @@ export function StudioColdStart() {
           To design a hydroponic Farmlit tuned to your home and savings goals,
           our AI Agro-Engineer needs 3 quick things from you:
         </p>
+
+        {/* Visible 12 Indian Languages Showcase Strip */}
+        <div className="mt-4 flex flex-wrap items-center gap-1.5">
+          {[
+            'Hinglish',
+            'हिन्दी',
+            'मराठी',
+            'தமிழ்',
+            'বাংলা',
+            'తెలుగు',
+            'ગુજરાતી',
+            'ಕನ್ನಡ',
+            '+4 more',
+          ].map((lang) => (
+            <span
+              key={lang}
+              className="rounded-full border border-emerald-200/80 bg-emerald-50/70 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-800"
+            >
+              {lang}
+            </span>
+          ))}
+        </div>
 
         <div className="my-6 space-y-3">
           <div className="flex items-start gap-3.5 rounded-2xl border border-gray-200/80 bg-[#f5f6f8] p-4">
@@ -169,23 +191,26 @@ export function StudioColdStart() {
         <button
           type="button"
           onClick={() => {
-            setStudioPhase('voice');
-            setActiveModal('voice');
+            if (authUser) {
+              setStudioPhase('voice');
+              setActiveModal('voice');
+            } else {
+              setStudioPhase('signin');
+            }
           }}
           className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 active:scale-[0.99]"
         >
           <Mic className="h-4 w-4" />
-          Start Voice Chat (No Login Needed)
+          {authUser
+            ? 'Start 12-Language Voice Chat'
+            : 'Sign In to Start Voice Chat'}
         </button>
 
         {!authUser && (
-          <button
-            type="button"
-            onClick={() => setStudioPhase('signin')}
-            className="mt-2.5 w-full py-2.5 text-center text-xs font-semibold text-gray-500 transition hover:text-gray-900"
-          >
-            Already designed a Farmlit? Sign in →
-          </button>
+          <p className="mt-2.5 text-center text-[11px] text-gray-400">
+            Free account · Saves your balcony plans, voice profile &amp; Carrot
+            Coach progress.
+          </p>
         )}
       </div>
     );
@@ -271,40 +296,42 @@ export function StudioColdStart() {
         </div>
 
         <h1 className="mt-3 text-xl font-extrabold tracking-tight text-gray-900">
-          Sign in to keep designing your Farmlit
+          Sign in to start designing your Farmlit
         </h1>
         <p className="mt-1.5 text-xs leading-relaxed text-gray-500">
-          We&apos;ll save your kitchen profile, bill savings, and custom 3D
-          balcony plans to your account so your session persists across phone
-          and laptop.
+          Create a free account so we can run your 12-language live voice
+          interview and save your custom 3D balcony plans across phone and
+          laptop.
         </p>
 
-        {/* Endowment summary of what they just created */}
-        <div className="my-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3.5">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
-            Ready to Save from Your Voice Chat
+        {/* Endowment summary only if they already completed voice */}
+        {voiceCompleted && (
+          <div className="my-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3.5">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+              Ready to Save from Your Voice Chat
+            </div>
+            <div className="mt-2 grid grid-cols-2 gap-2 text-xs tabular-nums">
+              <div className="rounded-xl border border-emerald-100 bg-white px-3 py-2">
+                <div className="text-[10px] text-gray-500">Household</div>
+                <div className="font-bold text-gray-900">
+                  {household.householdSize} people
+                </div>
+              </div>
+              <div className="rounded-xl border border-emerald-100 bg-white px-3 py-2">
+                <div className="text-[10px] text-gray-500">Budget Cap</div>
+                <div className="font-bold text-gray-900">
+                  ₹{household.monthlyBudgetCapInr.toLocaleString('en-IN')}
+                </div>
+              </div>
+              <div className="col-span-2 rounded-xl border border-emerald-100 bg-white px-3 py-2">
+                <div className="text-[10px] text-gray-500">Target Crops</div>
+                <div className="truncate font-semibold text-gray-900">
+                  {topCrops || 'Palak, Dhaniya, Pudina, Cherry Tomatoes'}
+                </div>
+              </div>
+            </div>
           </div>
-          <div className="mt-2 grid grid-cols-2 gap-2 text-xs tabular-nums">
-            <div className="rounded-xl border border-emerald-100 bg-white px-3 py-2">
-              <div className="text-[10px] text-gray-500">Household</div>
-              <div className="font-bold text-gray-900">
-                {household.householdSize} people
-              </div>
-            </div>
-            <div className="rounded-xl border border-emerald-100 bg-white px-3 py-2">
-              <div className="text-[10px] text-gray-500">Budget Cap</div>
-              <div className="font-bold text-gray-900">
-                ₹{household.monthlyBudgetCapInr.toLocaleString('en-IN')}
-              </div>
-            </div>
-            <div className="col-span-2 rounded-xl border border-emerald-100 bg-white px-3 py-2">
-              <div className="text-[10px] text-gray-500">Target Crops</div>
-              <div className="truncate font-semibold text-gray-900">
-                {topCrops || 'Palak, Dhaniya, Pudina, Cherry Tomatoes'}
-              </div>
-            </div>
-          </div>
-        </div>
+        )}
 
         <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-[#f5f6f8] p-1">
           <button

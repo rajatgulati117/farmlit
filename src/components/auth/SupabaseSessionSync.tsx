@@ -36,56 +36,70 @@ export function SupabaseSessionSync() {
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    const supabase = getSupabaseBrowserClient();
-    if (!supabase) {
-      setAuthReady(true);
-      return;
-    }
-
     let cancelled = false;
+    let unsubscribe: (() => void) | undefined;
 
-    const syncUser = async (
-      user: { id: string; email?: string | null; user_metadata?: Record<string, unknown> } | null
-    ) => {
+    const init = async () => {
+      // Ensure local persisted state hydrates BEFORE any auth state mutation
+      if (!useFarmletStore.persist.hasHydrated()) {
+        await useFarmletStore.persist.rehydrate();
+      }
       if (cancelled) return;
-      if (!user) {
-        hydratedUserIdRef.current = null;
-        setAuthUser(null);
+
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase) {
         setAuthReady(true);
         return;
       }
 
-      const name =
-        typeof user.user_metadata?.full_name === 'string'
-          ? user.user_metadata.full_name
-          : user.email?.split('@')[0] ?? 'Gardener';
-
-      setAuthUser({ id: user.id, email: user.email ?? null, name });
-
-      if (hydratedUserIdRef.current !== user.id) {
-        hydratedUserIdRef.current = user.id;
-        const [farmlet, history] = await Promise.all([
-          loadUserFarmlet(user.id),
-          loadUserDiagnoses(user.id),
-        ]);
-        if (!cancelled && farmlet) {
-          hydrateFromCloud(farmlet, history);
+      const syncUser = async (
+        user: { id: string; email?: string | null; user_metadata?: Record<string, unknown> } | null
+      ) => {
+        if (cancelled) return;
+        if (!user) {
+          hydratedUserIdRef.current = null;
+          setAuthUser(null);
+          setAuthReady(true);
+          return;
         }
-      }
-      if (!cancelled) setAuthReady(true);
+
+        const name =
+          typeof user.user_metadata?.full_name === 'string'
+            ? user.user_metadata.full_name
+            : user.email?.split('@')[0] ?? 'Gardener';
+
+        setAuthUser({ id: user.id, email: user.email ?? null, name });
+
+        if (hydratedUserIdRef.current !== user.id) {
+          hydratedUserIdRef.current = user.id;
+          const [farmlet, history] = await Promise.all([
+            loadUserFarmlet(user.id),
+            loadUserDiagnoses(user.id),
+          ]);
+          if (!cancelled && farmlet) {
+            hydrateFromCloud(farmlet, history);
+          }
+        }
+        if (!cancelled) setAuthReady(true);
+      };
+
+      const { data } = await supabase.auth.getUser();
+      await syncUser(data.user);
+
+      if (cancelled) return;
+      const {
+        data: { subscription },
+      } = supabase.auth.onAuthStateChange((_event, session) => {
+        void syncUser(session?.user ?? null);
+      });
+      unsubscribe = () => subscription.unsubscribe();
     };
 
-    void supabase.auth.getUser().then(({ data }) => syncUser(data.user));
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      void syncUser(session?.user ?? null);
-    });
+    void init();
 
     return () => {
       cancelled = true;
-      subscription.unsubscribe();
+      unsubscribe?.();
     };
   }, [setAuthUser, setAuthReady, hydrateFromCloud]);
 

@@ -308,3 +308,8 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
 
 - The food question is asked again after a first "none" or "not sure", and the amounts are skipped when there is no food to ask about.
 - If choosing the next question ever fails, the call now goes on instead of repeating the old one. The bug was not specific to AWS.
+
+## [2026-12-27 23:35 IST] Antigravity — 12-Language Showcase, Sign-In Before Voice & Hydration Fix
+- **`README.md`:** Added prominent 12 Indian Languages table (with native scripts + mid-call switching), live Vercel URL (`https://farmlit-psi.vercel.app`), and updated feature overview (3D + Light-Traced Photo, Ask AI to Redesign, Carrot Coach, Dr. Spinach, Supabase Auth/RLS).
+- **`src/components/studio/StudioColdStart.tsx`:** Added visible 12-language pill strip on the Welcome screen and moved **Sign-In before Voice Chat** (matching `FARMLIT_ALLOW_GUESTS=0` on the hosted AWS voice agent).
+- **`src/components/auth/SupabaseSessionSync.tsx`:** Fixed localStorage hydration race by awaiting `useFarmletStore.persist.rehydrate()` before calling `setAuthReady(true)` / `setAuthUser()`.
