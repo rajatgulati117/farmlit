@@ -8,6 +8,7 @@ import { CROPS, isCropId } from '@/data/crops';
 import { chatJson, designerModels, hasSarvamKey, type ChatMessage, type JsonSchema } from '@/lib/sarvam';
 import { NEVER_PAYS_BACK_WEEKS } from './plans';
 import { CROP_CARDS } from './rag/crops';
+import { firstHarvestDay } from './sowing';
 import type { PlanAnswer, PlannedFarmlet, PlannerHousehold } from './types';
 
 const LANGUAGE: Record<LanguagePreference, string> = {
@@ -67,6 +68,8 @@ function detail(plan: PlannedFarmlet) {
     structures: plan.structures.slice(0, 12).map(({ label, positionFt: p, sizeFt: s }) =>
       `${label}: ${pods(plan.placements.filter(({ positionFt: q }) => Math.abs(q.x - p.x) <= s.width / 2 + 0.01 && Math.abs(q.z - p.z) <= s.depth / 2 + 0.01).map(({ cropId }) => cropId))}`),
     harvest: plan.harvest.map(({ cropId, pods: count, monthlyGrams, monthlySavingsInr }) => `${cropName(cropId)}: ${count} plants, ${monthlyGrams} grams a month, saves ${rupees(monthlySavingsInr)} a month`),
+    sowing: plan.sowingPlan.map(({ cropId, plants, week, firstHarvestDay: day, repeatDays, resowAfterHarvest }) =>
+      `Week ${week}: sow ${plants} ${cropName(cropId)}. First harvest in week ${day / 7}, then every ${repeatDays / 7 === 1 ? 'week' : `${repeatDays / 7} weeks`}${resowAfterHarvest ? ', sowing again each time' : ''}`),
     partsDearestFirst: [...plan.bom].sort((a, b) => b.estimatedCostInr - a.estimatedCostInr).map(({ name, quantity, estimatedCostInr }) => `${name}, ${quantity}: ${rupees(estimatedCostInr)}`),
     tanks: plan.nutrientZones.map(({ label, ecRange, phRange, cropIds }) => `${label}: EC ${ecRange.join(' to ')}, pH ${phRange.join(' to ')}, for ${cropIds.map(cropName).join(', ')}`),
     reasons: plan.reasons, warnings: plan.warnings,
@@ -84,7 +87,7 @@ function withoutMoney(plan: PlannedFarmlet) {
 }
 
 const growingFacts = (ids: string[]): string[] => CROP_CARDS.filter(({ id }) => ids.includes(id)).map((card) =>
-  `${card.name}: ${card.growsIn === 'bucket' ? 'grows only in a bucket' : 'grows in walls, towers and crates'}, grows best with ${HOURS_OF_SUN[card.sun]} hours of sun, and slowly with less, down to ${HOURS_OF_SUN[card.sun] / 2}, ${card.feed} feed, first harvest after ${card.daysToFirstHarvest} days. ${card.note}`);
+  `${card.name}: ${card.growsIn === 'bucket' ? 'grows only in a bucket' : 'grows in walls, towers and crates'}, grows best with ${HOURS_OF_SUN[card.sun]} hours of sun, and slowly with less, down to ${HOURS_OF_SUN[card.sun] / 2}, ${card.feed} feed, first harvest about ${firstHarvestDay(card.id)} days after the first sowing. ${card.note}`);
 
 /** Every number in a text, with Indian commas removed and digits of any Indian script read as 0 to 9 */
 export function numbersIn(text: string): number[] {

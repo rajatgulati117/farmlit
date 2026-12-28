@@ -1,7 +1,8 @@
-/** Turns a plan into dated tasks, with a short script for Bulbul on each one. */
+/** Turns a plan and its sowing weeks into dated tasks, with a short script for Bulbul on each one. */
 import type { CareSchedule, CareTask, CropSpec, FarmletPlan, LanguagePreference } from '@/types/contracts';
-import { CROP_EXTRAS, CROPS, isCropId, type FeedGroup } from '@/data/crops';
-import type { TankPlan } from './types';
+import { CROP_EXTRAS, CROPS, isCropId, type CropId, type FeedGroup } from '@/data/crops';
+import { planSowing } from './sowing';
+import type { SowingBatch, TankPlan } from './types';
 
 /**
  * Per litre, of Part A and of Part B, once plants are established. Estimates,
@@ -14,6 +15,8 @@ const FEED_NAMES: Record<FeedGroup, Script> = {
   strong: { en: 'Fruit buckets', hi: 'फल वाली बाल्टियाँ', hinglish: 'fruit वाली buckets' },
 };
 const SOLUTION_CHANGE_DAYS = 21;
+/** Long enough to see the weekly rhythm start, short enough for a list */
+const MIN_WEEKS = 8, MAX_WEEKS = 13;
 
 type Script = Record<LanguagePreference, string>;
 
@@ -28,6 +31,13 @@ function sharedRange(ranges: [number, number][]): [number, number] {
 
 const names = (crops: CropSpec[], language: LanguagePreference): string =>
   crops.map((crop) => (language === 'en' ? crop.name.replace(/\s*\(.*\)/, '') : crop.hindiName)).join(', ');
+
+/** "Spinach (10), Mint (4)" */
+const counted = (batches: SowingBatch[], language: LanguagePreference): string =>
+  batches.map(({ cropId, plants }) => `${names([CROPS[cropId as CropId]], language)} (${plants})`).join(', ');
+/** The same for a voice, which cannot read brackets: "10 Spinach, 4 Mint" */
+const aloud = (batches: SowingBatch[], language: LanguagePreference): string =>
+  batches.map(({ cropId, plants }) => `${plants} ${names([CROPS[cropId as CropId]], language)}`).join(', ');
 
 interface FeedMix { feed: FeedGroup; tanks: number; liters: number; fullMl: number; halfMl: number; ec: string; ph: string }
 
@@ -49,12 +59,15 @@ function feedMixes(plan: FarmletPlan & { tanks?: TankPlan[] }, crops: CropSpec[]
   });
 }
 
-export function generateCareSchedule(plan: FarmletPlan & { tanks?: TankPlan[] }, language: LanguagePreference = 'hinglish'): CareSchedule {
+export function generateCareSchedule(plan: FarmletPlan & { tanks?: TankPlan[]; sowingPlan?: SowingBatch[] }, language: LanguagePreference = 'hinglish'): CareSchedule {
   const crops = [...new Set(plan.placements.map(({ cropId }) => cropId))].filter(isCropId).map((id) => CROPS[id]);
   if (!crops.length) return { planId: plan.id, totalWeeks: 0, tasks: [] };
 
-  const slowest = Math.max(...crops.map((crop) => crop.daysToFirstHarvest));
-  const totalWeeks = Math.min(13, Math.max(6, Math.ceil((slowest + 7) / 7)));
+  const sowing = plan.sowingPlan ?? planSowing(plan);
+  const sowWeeks = [...new Set(sowing.map(({ week }) => week))];
+  const later = sowWeeks.slice(1);
+  const lastFirstHarvest = Math.max(...sowing.map((batch) => batch.firstHarvestDay));
+  const totalWeeks = Math.min(MAX_WEEKS, Math.max(MIN_WEEKS, lastFirstHarvest / 7 + 3));
   const lastDay = totalWeeks * 7;
   const mixes = feedMixes(plan, crops);
   const litres = mixes.reduce((sum, mix) => sum + mix.liters, 0);
@@ -90,13 +103,17 @@ export function generateCareSchedule(plan: FarmletPlan & { tanks?: TankPlan[] },
       hi: 'आज पहला दिन है। पूरा सिस्टम लगाइए, सादा पानी भरिए, और एक घंटे तक देखिए कि कहीं से रिसाव तो नहीं है।',
       hinglish: 'आज day one है! पूरा system लगाइए, सादा पानी भरिए, और एक घंटे तक leak check कीजिए।',
     }, 60);
-  add(2, 'sow', 'Sow seeds in moist plugs', 'setup',
-    `Soak the plugs in plain water and sow ${names(crops, 'en')}, 2 to 3 seeds each. Keep them shaded and moist.`,
-    {
-      en: `Soak the plugs and sow ${names(crops, 'en')}, two or three seeds in each. Keep them in the shade.`,
-      hi: `प्लग भिगोइए और ${names(crops, 'hi')} के दो-तीन बीज हर प्लग में लगाइए। इन्हें छाया में रखिए।`,
-      hinglish: `Plugs भिगोइए और हर plug में ${names(crops, 'hinglish')} के दो-तीन seeds लगाइए। इन्हें छाया में रखिए।`,
-    }, 25);
+  for (const week of sowWeeks) {
+    const batch = sowing.filter((other) => other.week === week), first = week === 1;
+    const spread = first && later.length ? ` Sow only these now. The rest are sown in week${later.length > 1 ? 's' : ''} ${later.join(', ')}, so that the harvest does not come all at once.` : '';
+    add(batch[0].sowDay, 'sow', `Sow ${first && !later.length ? 'seeds' : `batch ${sowWeeks.indexOf(week) + 1} of ${sowWeeks.length}`}: ${counted(batch, 'en')}`, 'setup',
+      `Soak one plug for each plant in plain water and put 2 to 3 seeds in each: ${counted(batch, 'en')}. Keep them shaded and moist.${spread}`,
+      {
+        en: `Soak the plugs and sow ${aloud(batch, 'en')}, two or three seeds in each. Keep them in the shade.${spread}`,
+        hi: `प्लग भिगोइए और हर प्लग में दो-तीन बीज लगाइए: ${aloud(batch, 'hi')}। इन्हें छाया में रखिए।${spread && ' बाकी बीज आने वाले हफ़्तों में लगाइए, ताकि सारी फसल एक साथ न आए।'}`,
+        hinglish: `Plugs भिगोइए और हर plug में दो-तीन seeds लगाइए: ${aloud(batch, 'hinglish')}। इन्हें छाया में रखिए।${spread && ' बाकी seeds आने वाले weeks में लगाइए, ताकि सारी harvest एक साथ न आए।'}`,
+      }, Math.round(10 + batch.reduce((sum, { plants }) => sum + plants, 0) * 0.3));
+  }
   if (pump) {
     add(3, 'power', waterPump ? 'Set the pump timer' : 'Start the air pump', 'setup',
       `${pump.modelLabel}: ${pump.timerSchedule}. Keep the plug and socket above water level and out of the rain.`,
@@ -106,21 +123,32 @@ export function generateCareSchedule(plan: FarmletPlan & { tanks?: TankPlan[] },
         hinglish: 'Pump on कीजिए और उसका timer check कीजिए। Plug को सूखा और पानी से ऊपर रखिए।',
       }, 10);
   }
-  add(8, 'thin', 'Keep the strongest seedling', 'pruning',
+  for (const week of sowWeeks) add(week * 7 + 1, 'thin', `Keep the strongest seedling${later.length ? ` in batch ${sowWeeks.indexOf(week) + 1}` : ''}`, 'pruning',
     'Snip the weaker seedlings so one healthy plant is left in each plug. Leave 3 to 4 in dhaniya and methi plugs. Re-sow any that did not sprout.',
     {
       en: 'Keep the strongest seedling in each plug and snip the rest. Re-sow any empty plugs.',
       hi: 'हर प्लग में सबसे मज़बूत पौधा रखिए और बाकी काट दीजिए। खाली प्लग में फिर से बीज लगाइए।',
       hinglish: 'हर plug में सबसे strong पौधा रखिए और बाकी काट दीजिए। खाली plugs में फिर से seeds लगाइए।',
-    }, 15);
+    }, 10);
   add(14, 'transplant', `Transplant with half-strength feed (${total('halfMl')} ml A + ${total('halfMl')} ml B)`, 'nutrients',
-    `Fill the tanks (${litres} L in all). Stir in Part A first, then Part B; never mix the two undiluted. ${perFeed((mix) => `${mix.halfMl} ml of each for ${mix.liters} L${split(mix)}, pH ${mix.ph}`)}. Then move the seedlings in.`,
+    `Fill the tanks (${litres} L in all). Stir in Part A first, then Part B; never mix the two undiluted. ${perFeed((mix) => `${mix.halfMl} ml of each for ${mix.liters} L${split(mix)}, pH ${mix.ph}`)}. Then move the${later.length ? ' first' : ''} seedlings in: ${counted(sowing.filter(({ week }) => week === 1), 'en')}.${later.length ? ' Cover the empty slots so that light does not turn the water green.' : ''}`,
     {
       en: `Fill the tanks. Stir in Part A first, then the same amount of Part B. ${perFeed((mix) => `${mix.halfMl} millilitres of each`, 'en')}. Now move the seedlings in.`,
       hi: `टैंक में पानी भरिए। पहले पार्ट A मिलाइए, फिर उतना ही पार्ट B। ${perFeed((mix) => `दोनों ${mix.halfMl} मिलीलीटर`, 'hi', '। ')}। अब पौधे लगाइए।`,
       hinglish: `Tank में पानी भरिए। पहले Part A mix कीजिए, फिर उतना ही Part B। ${perFeed((mix) => `दोनों ${mix.halfMl} ml`, 'hinglish', '। ')}। अब पौधे लगाइए।`,
     }, 40);
-  add(21, 'full-dose', 'Move to full-strength feed', 'nutrients',
+  for (const week of later) {
+    const batch = sowing.filter((other) => other.week === week);
+    add(batch[0].moveInDay, 'move-in', `Move batch ${sowWeeks.indexOf(week) + 1} in: ${counted(batch, 'en')}`, 'setup',
+      'Put these seedlings in the empty slots of the tank that grows the same crop. The tank already has feed, so do not add any for them.',
+      {
+        en: `Move the next seedlings into the empty slots: ${aloud(batch, 'en')}. The tank already has feed, so do not add more.`,
+        hi: `अगले पौधे खाली जगहों में लगाइए: ${aloud(batch, 'hi')}। टैंक में खुराक पहले से है, इसलिए और मत डालिए।`,
+        hinglish: `अगले पौधे खाली slots में लगाइए: ${aloud(batch, 'hinglish')}। Tank में feed पहले से है, इसलिए और मत डालिए।`,
+      }, 15);
+  }
+  // The second sowing spends its first week in the milder mix.
+  add(sowWeeks.includes(2) ? 28 : 21, 'full-dose', 'Move to full-strength feed', 'nutrients',
     `Add more Part A, stir, then the same of Part B. ${perFeed((mix) => `${more(mix)} ml of each${split(mix)}, target EC ${mix.ec}`)}.`,
     {
       en: `The plants are ready for full feed. Add Part A, stir, then the same of Part B. ${perFeed((mix) => `${more(mix)} millilitres of each`, 'en')}.`,
@@ -162,7 +190,7 @@ export function generateCareSchedule(plan: FarmletPlan & { tanks?: TankPlan[] },
 
   const bushy = crops.filter(({ id }) => id === 'basil' || id === 'pudina');
   if (bushy.length) {
-    add(29, 'pinch', `Pinch the tops: ${names(bushy, 'en')}`, 'pruning',
+    for (const week of sowWeeks.filter((w) => sowing.some((batch) => batch.week === w && bushy.some(({ id }) => id === batch.cropId)))) add(week * 7 + 22, 'pinch', `Pinch the tops: ${names(bushy, 'en')}${later.length ? `, batch ${sowWeeks.indexOf(week) + 1}` : ''}`, 'pruning',
       'Pinch just above a pair of leaves so each stem branches into two.',
       {
         en: `Pinch the growing tips of the ${names(bushy, 'en')} so the plants turn bushy.`,
@@ -188,28 +216,25 @@ export function generateCareSchedule(plan: FarmletPlan & { tanks?: TankPlan[] },
       }, 5);
   }
 
-  const harvests = new Map<number, CropSpec[]>();
-  for (const crop of crops) {
-    const style = CROP_EXTRAS[crop.id as keyof typeof CROP_EXTRAS].harvestStyle;
-    const every = style === 'picking' ? 7 : style === 'regrow' ? 14 : crop.daysToFirstHarvest;
-    for (let day = crop.daysToFirstHarvest; day <= lastDay; day += every) {
-      harvests.set(day, [...(harvests.get(day) ?? []), crop]);
-    }
-  }
   const HOW = {
     regrow: 'cut the outer growth and leave the centre to regrow',
-    resow: 'harvest the plant and re-sow the pod the same day',
+    resow: 'harvest the whole plant and put a fresh plug with seeds in the slot the same day',
     picking: 'pick what is ripe',
   };
-  for (const [day, ready] of harvests) {
-    const how = ready.map((c) => `${names([c], 'en')}: ${HOW[CROP_EXTRAS[c.id as keyof typeof CROP_EXTRAS].harvestStyle]}`);
-    add(day, 'harvest', `Harvest: ${names(ready, 'en')}`, 'harvest',
-      `${how.join('. ')}. Dates are estimates, so wait a few days if plants look small.`,
+  for (let day = 7; day <= lastDay; day += 7) {
+    const ready = sowing.filter((batch) => day >= batch.firstHarvestDay && (day - batch.firstHarvestDay) % batch.repeatDays === 0);
+    if (!ready.length) continue;
+    const how = ready.map(({ cropId, plants, gramsPerHarvest }) =>
+      `${counted([{ cropId, plants } as SowingBatch], 'en')}: ${HOW[CROP_EXTRAS[cropId as CropId].harvestStyle]}${gramsPerHarvest ? `, about ${Math.max(10, Math.round(gramsPerHarvest / 10) * 10)} g` : ''}`);
+    const resow = ready.filter(({ resowAfterHarvest }) => resowAfterHarvest);
+    const crop = (batches: SowingBatch[], spoken: LanguagePreference) => names(batches.map(({ cropId }) => CROPS[cropId as CropId]), spoken);
+    add(day, 'harvest', `Harvest: ${counted(ready, 'en')}`, 'harvest',
+      `${how.join('. ')}. Amounts and dates are estimates, so wait a few days if plants look small. The first cut is often smaller.`,
       {
-        en: `Good news! Your ${names(ready, 'en')} should be ready to harvest today.`,
-        hi: `बधाई हो! आज आपका ${names(ready, 'hi')} काटने के लिए तैयार होना चाहिए।`,
-        hinglish: `बधाई हो! आज आपका ${names(ready, 'hinglish')} harvest के लिए ready होना चाहिए।`,
-      }, 10 + 5 * ready.length);
+        en: `Good news! These plants should be ready to harvest today: ${aloud(ready, 'en')}.${resow.length ? ` Sow ${crop(resow, 'en')} again in the empty slots.` : ''}`,
+        hi: `बधाई हो! आज ये पौधे काटने के लिए तैयार होने चाहिए: ${aloud(ready, 'hi')}।${resow.length ? ` खाली जगहों में ${crop(resow, 'hi')} के बीज फिर से लगाइए।` : ''}`,
+        hinglish: `बधाई हो! आज ये पौधे harvest के लिए ready होने चाहिए: ${aloud(ready, 'hinglish')}।${resow.length ? ` खाली slots में ${crop(resow, 'hinglish')} के seeds फिर से लगाइए।` : ''}`,
+      }, Math.max(10, Math.round(5 + ready.reduce((sum, { plants }) => sum + plants, 0) * 0.5)));
   }
 
   tasks.sort((a, b) => a.day - b.day);

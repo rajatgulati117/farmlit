@@ -380,3 +380,17 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
 - English explanations are written from English facts and examples only, and one with any other script in it is refused.
 - When 30% or more of the harvest is more than the family buys, our own code says so in the explanation.
 - Files: `src/planner/advice.ts`, `src/planner/advice.test.ts`. No contract or route changes.
+
+## [2026-12-28 20:20 IST] Claude Code — Staggered Sowing, and Coach Tasks Built from It
+- **Raj's decision:** planting is spread over weeks, and the coach's tasks follow it.
+- **New on every plan: `sowingPlan`** (`SowingBatch[]` in `src/planner/types.ts`): what to sow in which week, how many plants, and when each batch is moved in and harvested. Rules in `src/planner/sowing.ts`:
+  - Taken whole (lettuce, methi, dhaniya, bok choy): one batch a week for a full growing cycle, 4 to 6 weeks, then sown again on harvest day.
+  - Grows back after a cut (palak, pudina, basil, sarson, chaulai, spring onion): two batches a week apart, so there is a cut every week.
+  - Fruit: sown once, because one plant is picked every week.
+- **Monthly harvest and savings do not change.** Yields were already averages over the growing cycle. Payback is a week or more longer, because later batches start saving later.
+- **`generateCareSchedule` keeps its signature and return type.** It now has tasks to sow, thin, move in and harvest each batch, with plant counts, and runs 8 to 13 weeks. Harvests fall on the last day of a week. `CarrotCoachPanel` works without changes.
+- **For Antigravity:**
+  1. The task list is longer (35 tasks for the demo family, more for large plans). Group it by `task.week` and open the current week only.
+  2. The "What to Expect (Weeks 1–8)" cards are fixed text that does not match the plan. Build them from `plan.sowingPlan`: sowing weeks, first harvest week (`firstHarvestDay / 7`) and the crops. Use `schedule.totalWeeks` for the title.
+  3. The 3D view shows every slot full, which is true only after the last batch is moved in. A line such as "Shown fully planted, from week N" is enough.
+- No contract or route changes.

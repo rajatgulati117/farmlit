@@ -20,6 +20,7 @@ import {
 import { buildable, buildCustom, hasRoom, sizeOf, towerTiersFor, wallTiersFor, type CustomUnit } from './custom';
 import { TOWER, WALL } from './rag/hardware';
 import { explainDesign, zoneId, zonesFor, type DesignNotes } from './reasoning';
+import { planSowing } from './sowing';
 import type { DesignConstraints, DesignPriority, FarmletDesign, PlannedFarmlet, PlannerHousehold, TankPlan } from './types';
 
 const WEEKS_PER_MONTH = 52 / 12;
@@ -763,8 +764,14 @@ export function write(
     estimatedCostInr: SEED_PACKET_INR * harvest.length, category: 'seeds',
   });
 
-  // Nothing is saved until the first crop is ready, so that wait counts too.
-  const firstHarvestWeeks = Math.min(...harvest.map(({ cropId }) => CROPS[cropId].daysToFirstHarvest)) / 7;
+  // Nothing is saved until a batch is ready, so the average wait counts too, by how much each batch saves.
+  const sowingPlan = planSowing({ placements, harvest });
+  const shares = sowingPlan.map(({ cropId, plants, firstHarvestDay }) => {
+    const crop = harvest.find((other) => other.cropId === cropId)!;
+    return { saves: (crop.monthlySavingsInr * plants) / crop.pods, days: firstHarvestDay };
+  });
+  const firstHarvestWeeks = shares.reduce((sum, { saves, days }) => sum + saves * days, 0) / Math.max(1, shares.reduce((sum, { saves }) => sum + saves, 0)) / 7;
+  const sowingWeeks = Math.max(...sowingPlan.map(({ week }) => week));
   const paybackWeeks = netInr > 0
     ? Math.min(NEVER_PAYS_BACK_WEEKS, Math.ceil(firstHarvestWeeks + setupInr / (netInr / WEEKS_PER_MONTH)))
     : NEVER_PAYS_BACK_WEEKS;
@@ -796,7 +803,7 @@ export function write(
     reasoningSteps: explainDesign({ space, usableSqFt, demand: demand.grams, spareCrops: brief.spareCrops, structures, plants: placements.length, zones: nutrientZones, notes }),
     tagline: `${describe(kits)}, ${placements.length} plant${placements.length > 1 ? 's' : ''}`,
     primarySystem: systemOf((['rail', 'tower', 'crate', 'bucket'] as const).find((type) => kits.some((kit) => kit.type === type))!),
-    structures, placements, bom, plumbing: plumbingFor(kits, plan.aired), tanks, harvest,
+    structures, placements, bom, plumbing: plumbingFor(kits, plan.aired), tanks, harvest, sowingPlan,
     space: { plants: placements.length, equipmentSqFt: round(equipmentSqFt, 1), usableSqFt: round(Math.max(equipmentSqFt, usableSqFt), 1), usedPercent },
     surplusPercent,
     careMinutesPerDay: plan.careMinutes,
@@ -809,6 +816,7 @@ export function write(
       ...(goal === 'most_plants' ? [`${placements.length} plant${placements.length > 1 ? 's' : ''} on about ${usedPercent}% of the floor that is free once a path is left. ${limit}`] : []),
       ...(top.length ? [`${top.map(({ cropId, monthlySavingsInr }) => `${shortName(cropId)} replaces about ${inr(monthlySavingsInr)}`).join(' and ')} of shopping a month.`] : []),
       `It replaces ${inr(gross)} of the ${inr(spend)} a month you spend on food we can grow.`,
+      ...(sowingWeeks > 1 ? [`Sowing is spread over the first ${sowingWeeks} weeks, so that the harvest comes a little at a time and not all at once.`] : []),
       'Every door opens fully and a 2 ft wide path reaches all the plants.',
       ...(new Set(planting.feeds).size > 1 ? ['Plants that need different feed strengths have separate tanks.'] : []),
       ...(powered && !plan.aired && kits.some(({ type }) => !needsSocket(type)) ? ['Crates and buckets use still water here, because an air pump would not earn back its price.'] : []),

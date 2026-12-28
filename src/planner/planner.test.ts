@@ -6,6 +6,7 @@ import { MOCK_BALCONY_PROFILE as balcony, MOCK_HOUSEHOLD_PROFILE as household } 
 import { recommendPlan } from './advice';
 import { generateCareSchedule } from './care';
 import { designFarmlet, generateFarmletPlans, NEVER_PAYS_BACK_WEEKS } from './plans';
+import { planSowing } from './sowing';
 import type { PlannedFarmlet } from './types';
 
 const plans = generateFarmletPlans(balcony, household);
@@ -236,6 +237,31 @@ test('care schedule is ordered, in range, and speaks the chosen language', () =>
 if (process.env.SHOW) {
   for (const p of plans) console.log(p.id, p.economics, p.coveragePercent, p.warnings, p.harvest, p.structures.map((s) => [s.id, s.positionFt]), p.economics.paybackWeeks === NEVER_PAYS_BACK_WEEKS);
 }
+
+test('sowing is spread over weeks without changing how much is grown', () => {
+  const [full] = generateFarmletPlans(open(12, 5), { ...eats(2), wantsToGrow: ['lettuce', 'dhaniya', 'methi', 'cherry_tomato'] });
+  for (const plan of [...plans, full]) {
+    for (const { cropId, pods, monthlyGrams } of plan.harvest) {
+      const batches = plan.sowingPlan.filter((batch) => batch.cropId === cropId);
+      assert.equal(batches.reduce((sum, { plants }) => sum + plants, 0), pods);
+      assert.equal(new Set(batches.map(({ week }) => week)).size, batches.length);
+      // Over a year of steady harvests, the batches add up to the planner's own monthly figure.
+      const monthly = batches.reduce((sum, { gramsPerHarvest, repeatDays }) => sum + (gramsPerHarvest * 365) / 12 / repeatDays, 0);
+      assert.ok(Math.abs(monthly - monthlyGrams) <= batches.length * 3, `${cropId}: ${monthly} and ${monthlyGrams}`);
+    }
+    // Every sowing, move and first harvest in the plan is a task on that day.
+    const { tasks, totalWeeks } = generateCareSchedule(plan, 'en');
+    for (const { cropId, plants, sowDay, firstHarvestDay } of plan.sowingPlan) {
+      const line = `${CROPS[cropId as CropId].name.replace(/\s*\(.*\)/, '')} (${plants})`;
+      assert.ok(tasks.some(({ id, title }) => id.endsWith(`d${sowDay}-sow`) && title.includes(line)), `sow ${line}`);
+      if (firstHarvestDay <= totalWeeks * 7) assert.ok(tasks.some(({ id, title }) => id.endsWith(`d${firstHarvestDay}-harvest`) && title.includes(line)), `harvest ${line}`);
+    }
+  }
+  assert.ok(full.sowingPlan.some(({ week }) => week > 3));
+  const lettuce = (count: number) => planSowing({ placements: Array.from({ length: count }, (_, i) => ({ podId: `${i}`, cropId: 'lettuce', positionFt: { x: 0, y: 0, z: 0 }, sunZoneId: '' })) });
+  assert.deepEqual(lettuce(12).map(({ plants, week }) => [plants, week]), [[2, 1], [2, 2], [2, 3], [2, 4], [2, 5], [2, 6]]);
+  assert.deepEqual(lettuce(2).map(({ week, firstHarvestDay }) => [week, firstHarvestDay]), [[1, 42], [4, 63]]);
+});
 
 test('crops they do not want are never planted', () => {
   const crops = new Set(plans.flatMap((plan) => plan.placements.map(({ cropId }) => cropId)));

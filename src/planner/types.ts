@@ -69,6 +69,23 @@ export interface PlannedStructure extends HydroStructure3D {
   customSpec?: CustomStructureSpec & CustomSpec;
 }
 
+/** Plants of one crop that are sown together. Days count from the day the family starts. */
+export interface SowingBatch {
+  cropId: string;
+  plants: number;
+  /** The week it is sown in, starting at 1 */
+  week: number;
+  sowDay: number;
+  moveInDay: number;
+  firstHarvestDay: number;
+  /** Days between harvests of this batch */
+  repeatDays: number;
+  /** The whole plant is taken, so new seeds go in on harvest day */
+  resowAfterHarvest: boolean;
+  /** Estimate once the plants are established */
+  gramsPerHarvest: number;
+}
+
 export interface PlannedFarmlet extends FarmletPlan {
   structures: PlannedStructure[];
   /** What this plan is the best at. `id` is only a stable slot name. */
@@ -87,6 +104,8 @@ export interface PlannedFarmlet extends FarmletPlan {
   space: { plants: number; equipmentSqFt: number; usableSqFt: number; usedPercent: number };
   /** Share of the harvest, by weight, that is more than the family now buys */
   surplusPercent: number;
+  /** What to sow in which week, earliest first. The care schedule is built from it. */
+  sowingPlan: SowingBatch[];
   /** Why the plan looks the way it does */
   reasons: string[];
   /** Estimated monthly harvest per crop, and how much of it replaces shopping */

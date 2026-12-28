@@ -71,7 +71,7 @@ test('questions get an answer, a hand-over to redesign, or an honest no', async 
   const changed = await askAboutPlan('Can you do it for 3000?', plans[0], home, { others: plans, before: [{ question: 'Why palak?', answer: 'You buy it.' }] });
   assert.equal(changed.kind, 'change_request');
   assert.deepEqual(calls[0].messages.map(({ role }) => role), ['system', 'user', 'assistant', 'user']);
-  assert.match(calls[0].messages[0].content, /first harvest after \d+ days/);
+  assert.match(calls[0].messages[0].content, /Week 2: sow \d+.*first harvest about \d+ days/s);
   fakeModel([]);
   const none = await askAboutPlan('Why?', plans[0], home);
   assert.deepEqual([none.kind, none.model], ['not_known', undefined]);
