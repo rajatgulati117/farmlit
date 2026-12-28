@@ -45,6 +45,8 @@ export interface Obstruction {
   type: 'ac_unit' | 'door_swing' | 'drain' | 'railing' | 'pillar' | 'grill' | 'pigeon_net' | 'ledge' | 'protrusion' | 'other';
   label: string;
   bounds: { x: number; z: number; width: number; depth: number };
+  /** Feet above floor; omitted means floor-standing. Overhead >= 6.5 ft leaves floor usable. */
+  heightFt?: { from: number; to: number };
 }
 
 export interface BalconyProfile {
@@ -135,14 +137,67 @@ export interface PlantPlacement3D {
   sunZoneId: string;
 }
 
+export interface CustomStructureSpec {
+  tiers: number;
+  /** Number of parallel/staggered channels within a single tier (e.g. 2 for double-row multi-tier NFT) */
+  channelsPerTier: number;
+  podsPerChannel: number;
+  tierSpacingFt: number;
+  layoutStyle:
+    | 'single_row'
+    | 'double_row_staggered'
+    | 'a_frame'
+    | 'vertical_tower'
+    | 'dwc_crate'
+    | 'dutch_bucket';
+  notes?: string;
+}
+
+export interface NutrientZone {
+  id: string;
+  label: string;
+  feedGroup: 'mild' | 'medium' | 'heavy';
+  ecRange: [number, number];
+  phRange: [number, number];
+  reservoirLiters: number;
+  cropIds: string[];
+  rationale: string;
+}
+
+export interface ReasoningStep {
+  stage:
+    | 'volume_map'
+    | 'agronomy_rag'
+    | 'nutrient_zones'
+    | 'structure_synthesis'
+    | 'fit_validation';
+  title: string;
+  summary: string;
+}
+
+export interface AgronomyKbEntry {
+  id: string;
+  topic: 'nutrient_zone' | 'system_architecture' | 'crop_density' | 'indian_climate';
+  title: string;
+  tags: string[];
+  content: string;
+  structured_specs: Record<string, unknown>;
+}
+
 export interface HydroStructure3D {
   id: string;
   systemType: HydroSystemType;
   label: string;
   positionFt: { x: number; y: number; z: number };
   sizeFt: { width: number; height: number; depth: number };
+  /** 90 when rotated along a side wall */
+  rotationYDeg?: 0 | 90;
   podCount: number;
   reservoirLiters: number;
+  /** Links this structure to a closed-loop NutrientZone */
+  nutrientZoneId?: string;
+  /** Bespoke generative parameters (tiers, channels per tier, pitch) */
+  customSpec?: CustomStructureSpec;
   pumpSpec: {
     modelLabel: string;
     gph: number;
@@ -207,6 +262,14 @@ export interface FarmletPlan {
   plumbing?: PlumbingLayout;
   warnings?: string[];
   careMinutesPerDay?: number;
+  /** Closed-loop nutrient compatibility zones separated by EC/pH */
+  nutrientZones?: NutrientZone[];
+  /** 5-stage Agro-Engineer reasoning trace for UI transparency */
+  reasoningSteps?: ReasoningStep[];
+  /** Model ID used to synthesize this plan (e.g. GLM 5.3 via Token Factory) */
+  modelUsed?: string;
+  /** True when electricity/energy cost is treated as ₹0 */
+  energyCostIgnored?: boolean;
   harvest?: {
     cropId: string;
     pods: number;

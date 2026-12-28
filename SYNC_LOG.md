@@ -313,3 +313,16 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
 - **`README.md`:** Added prominent 12 Indian Languages table (with native scripts + mid-call switching), live Vercel URL (`https://farmlit-psi.vercel.app`), and updated feature overview (3D + Light-Traced Photo, Ask AI to Redesign, Carrot Coach, Dr. Spinach, Supabase Auth/RLS).
 - **`src/components/studio/StudioColdStart.tsx`:** Added visible 12-language pill strip on the Welcome screen and moved **Sign-In before Voice Chat** (matching `FARMLIT_ALLOW_GUESTS=0` on the hosted AWS voice agent).
 - **`src/components/auth/SupabaseSessionSync.tsx`:** Fixed localStorage hydration race by awaiting `useFarmletStore.persist.rehydrate()` before calling `setAuthReady(true)` / `setAuthUser()`.
+
+## [2026-12-28 17:15 IST] Antigravity — Shared Contracts & Supabase Agronomy RAG Ready for GLM 5.3 Generative Brain
+- **Shared Contracts (`src/types/contracts.ts`, 100% additive & backward-compatible):**
+  - Added `Obstruction.heightFt?: { from: number; to: number }` (completing Claude Code's earlier proposal).
+  - Added `CustomStructureSpec` (`tiers`, `channelsPerTier`, `podsPerChannel`, `tierSpacingFt`, `layoutStyle`, `notes`), `NutrientZone` (`id`, `label`, `feedGroup`, `ecRange`, `phRange`, `reservoirLiters`, `cropIds`, `rationale`), `ReasoningStep`, and `AgronomyKbEntry`.
+  - Extended `HydroStructure3D` with optional `rotationYDeg`, `nutrientZoneId`, and `customSpec`.
+  - Extended `FarmletPlan` with optional `nutrientZones`, `reasoningSteps`, `modelUsed`, and `energyCostIgnored`.
+- **Supabase Agronomy RAG Table (`public.agronomy_kb` on `uchbeklwlycyeilvbscy`):**
+  - Created & seeded 8 structured hydroponics knowledge entries covering 3 EC/pH Nutrient Compatibility Zones, Multi-Tier Double-Channel Staggered NFT Walls (100–140+ pods in 6×1.6 ft), High-Density 6–7 Tier Vertical Towers (24–28 pods), Under-Tier DWC Crates, 15L Dutch Fruit Buckets, and Indian Balcony 3D Volume/Climate rules (with `energyCostInr: 0`).
+  - Indexed by `topic`, GIN `tags`, and GIN full-text search; read-only RLS (`SELECT` for `anon, authenticated`).
+- **RAG Retrieval Helper (`src/lib/supabase/agronomy.ts`):**
+  - Exported `fetchAgronomyKnowledge({ topics?, tags?, limit? }): Promise<AgronomyKbEntry[]>` for Claude Code's new GLM 5.3 generative planner to call directly.
+- **Boundary Respected:** Zero edits to `src/planner/`, `src/lib/sarvam.ts`, `src/data/`, `src/components/three/`, or any UI files (keeping Raj's separate UI/UX chat and Claude Code conflict-free).
