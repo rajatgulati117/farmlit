@@ -43,7 +43,9 @@ const EQUALLY_FULL = 0.95;
 /** Keeps planning quick on terraces far larger than a balcony */
 const MAX_FILL_UNITS = 30;
 /** Buckets hold one plant each but save the most, so try giving a few of them the best light */
-const STARTING_BUCKETS = 3;
+const STARTING_BUCKETS = 3, MOST_STARTING_BUCKETS = 8;
+/** More daily work than this is worth a warning, even when nobody set a limit */
+const LONG_CARE_MINUTES = 30;
 /** Up to this many towers, every number of them is tried */
 const LONG_CHAIN = 8;
 /** More than this is a farm, not a balcony, and slows the 3D view */
@@ -136,6 +138,16 @@ export const podRunningCost = (id: CropId): number =>
 const suits = (id: CropId, type: KitType, kit: Pick<PlacedKit, 'pitchCm' | 'headroomCm'> = {}): boolean =>
   hasRoom(id, kit, PITCH_CM[type]) && (CROPS[id].recommendedSystem === 'dutch_bucket') === (type === 'bucket');
 
+/** Tall crops do not fit under the next tier, but the top tier has open air above it */
+const fitsTier = (id: CropId, kit: PlacedKit, pod: number): boolean =>
+  !kit.headroomCm || kit.light?.[pod] === 1 || CROPS[id].visual.canopyHeightCm <= kit.headroomCm;
+
+/** Fruit they buy or asked for that this balcony has the sun for */
+const fruitFor = ({ crops }: Brief, balcony: BalconyProfile): CropId[] => {
+  const brightest = Math.max(balcony.avgDailySunHours, ...balcony.sunZones.map(({ estimatedSunHours }) => estimatedSunHours));
+  return crops.filter((id) => suits(id, 'bucket') && lightFactor(id, brightest) > 0);
+};
+
 interface Planting {
   /** Per kit, per pod; null is an empty slot */
   crops: (CropId | null)[][];
@@ -151,11 +163,23 @@ const shades = (front: PlacedKit, back: PlacedKit): boolean =>
   front.spot.z - front.spot.depth / 2 >= back.spot.z + back.spot.depth / 2 - 1e-6 &&
   Math.abs(front.spot.x - back.spot.x) < front.spot.width / 2;
 
+/** Hours of sun at a pod's place. The tiers of a wall share their places, and the same places are tried many times. */
+const sunByPlace = new WeakMap<BalconyProfile, Map<number, number>>();
+function openSun(balcony: BalconyProfile, x: number, z: number): number {
+  let known = sunByPlace.get(balcony);
+  if (!known) sunByPlace.set(balcony, (known = new Map()));
+  // Pods stand on whole hundredths of a foot
+  const key = Math.round(x * 100) * 100_000 + Math.round(z * 100);
+  let hours = known.get(key);
+  if (hours === undefined) known.set(key, (hours = sunHoursAt(balcony, x, z)));
+  return hours;
+}
+
 /** Hours of sun at each pod, allowing for taller equipment on the railing side. */
 export function podSun(balcony: BalconyProfile, kits: PlacedKit[]): number[][] {
   return kits.map((kit) => {
     const shaded = kits.some((other) => shades(other, kit));
-    return kit.pods.map(({ x, z }, p) => sunHoursAt(balcony, x, z) * (shaded ? SHADED_SHARE : 1) * (kit.light?.[p] ?? 1));
+    return kit.pods.map(({ x, z }, p) => openSun(balcony, x, z) * (shaded ? SHADED_SHARE : 1) * (kit.light?.[p] ?? 1));
   });
 }
 
@@ -167,7 +191,7 @@ function plant(kits: PlacedKit[], sun: number[][], feeds: (FeedGroup | null)[], 
   const crops = kits.map((kit, k) => {
     const yieldOf = (id: CropId, light: number) =>
       CROPS[id].yieldGramsPerPodPerMonth * light * (still && !needsSocket(kit.type) ? STILL_WATER_YIELD[isFruiting(id) ? 'fruiting' : 'leafy'] : 1);
-    const canUse = (id: CropId) => suits(id, kit.type, kit) && (!feeds[k] || CROP_EXTRAS[id].feedGroup === feeds[k]);
+    const canUse = (id: CropId) => suits(id, kit.type, { pitchCm: kit.pitchCm }) && (!feeds[k] || CROP_EXTRAS[id].feedGroup === feeds[k]);
     // A design can name the crops for a unit. What the family asked for is always welcome.
     const named = (ids: CropId[]) => {
       const usable = ids.filter(canUse);
@@ -181,7 +205,7 @@ function plant(kits: PlacedKit[], sun: number[][], feeds: (FeedGroup | null)[], 
       let best: CropId | null = null, bestGrams = 0, bestValue = 0, bestNet = 0;
       for (const id of choices) {
         const light = lightFactor(id, sun[k][p]);
-        if (!light) continue;
+        if (!light || !fitsTier(id, kit, p)) continue;
         const grams = yieldOf(id, light);
         const sofar = grown.get(id);
         const value = Math.min(grams, Math.max(0, (demand.grams.get(id) ?? 0) - (sofar?.grams ?? 0))) / 1000 * (demand.pricePerKg.get(id) ?? 0);
@@ -192,7 +216,7 @@ function plant(kits: PlacedKit[], sun: number[][], feeds: (FeedGroup | null)[], 
       }
       if (!best) {
         // Beyond what saves money, spread the extra plants over the foods they buy.
-        const lit = spare.filter((id) => lightFactor(id, sun[k][p]) > 0);
+        const lit = spare.filter((id) => lightFactor(id, sun[k][p]) > 0 && fitsTier(id, kit, p));
         const liked = lit.filter((id) => demand.grams.has(id));
         const extra = (id: CropId) => (grown.get(id)?.grams ?? 0) / (demand.grams.get(id) ?? 1);
         best = (liked.length ? liked : lit).reduce<CropId | null>((a, b) => (a && extra(a) <= extra(b) ? a : b), null);
@@ -520,10 +544,10 @@ export function pack(space: Space, brief: Brief, placed: PlacedKit[] = []): Cand
   };
   const standard = (type: KitType): Size[] =>
     (allowed[type] ? kitSizes(type, ceiling).map((request) => ({ request, build: (spot: Placed) => buildKit(type, spot, ceiling) })) : []);
-  const walls = (channelsPerTier: number, longest: number, tiers: number): Size[] => {
+  const walls = (channelsPerTier: number, longest: number, tiers: number, podSpacingFt: number = WALL.podSpacingFt[0]): Size[] => {
     const sizes: Size[] = [];
     for (let podsPerChannel = longest; tiers && podsPerChannel >= WALL.podsPerChannel[0]; podsPerChannel--) {
-      sizes.push(...custom({ type: 'rail', spec: { tiers, channelsPerTier, podsPerChannel, tierSpacingFt: WALL.tierSpacingFt[0] } }));
+      sizes.push(...custom({ type: 'rail', spec: { tiers, channelsPerTier, podsPerChannel, podSpacingFt, tierSpacingFt: WALL.tierSpacingFt[0] } }));
     }
     return sizes;
   };
@@ -532,19 +556,36 @@ export function pack(space: Space, brief: Brief, placed: PlacedKit[] = []): Cand
 
   const [, widest] = WALL.channelsPerTier, [, longest] = WALL.podsPerChannel;
   const heights = brief.budget > 0 || brief.careMinutes ? [wallTiers, wallTiers - 2, 2].filter((tiers) => tiers > 1) : [wallTiers];
-  const recipes: Size[][][] = [[towers, small, standard('bucket')]];
+  const fillers: Size[][][] = [[towers, small, standard('bucket')]];
   for (const tiers of wallTiers ? heights : []) {
     for (let channels = widest; channels >= 1; channels--) {
-      for (const reach of [longest, Math.ceil(longest / 2) - 2]) recipes.push([walls(channels, reach, tiers), towers, small, standard('bucket')]);
+      for (const reach of [longest, Math.ceil(longest / 2) - 2]) fillers.push([walls(channels, reach, tiers), towers, small, standard('bucket')]);
     }
   }
+
+  // Lettuce and other wide plants need more room in a wall than the usual spacing gives.
+  const wide = brief.crops.filter((id) => !isFruiting(id) && CROPS[id].recommendedSystem !== 'dutch_bucket' && CROPS[id].spacingCm > WALL.podSpacingFt[0] * 30.48);
+  if (wide.length && wallTiers) {
+    const spacing = Math.ceil((Math.max(...wide.map((id) => CROPS[id].spacingCm)) / 30.48) * 20) / 20;
+    for (const tiers of heights) fillers.push([walls(widest - 1, longest, tiers, spacing), towers, small, standard('bucket')]);
+  }
+
+  // Fruit only grows in buckets, so they need their place before large units take the floor:
+  // one for each kind of fruit, or as many as the family would eat.
+  const fruit = allowed.bucket && !placed.length ? fruitFor(brief, balcony) : [];
+  const eaten = fruit.reduce((sum, id) => sum + Math.max(1, Math.ceil((brief.demand.grams.get(id) ?? 0) / CROPS[id].yieldGramsPerPodPerMonth)), 0);
+  const recipes = [...new Set([0, fruit.length, eaten])].flatMap((count) => {
+    const first = Math.min(count, MOST_STARTING_BUCKETS);
+    return fillers.map((filler) => [{ sizes: standard('bucket'), most: first }, ...filler.map((sizes) => ({ sizes, most: MAX_FILL_UNITS }))]);
+  });
 
   const seen = new Set<string>();
   return recipes.flatMap((recipe) => {
     let kits = placed, at = base;
-    for (const sizes of recipe) {
+    for (const { sizes, most } of recipe) {
+      const before = kits.length;
       // Longest first. Once a size no longer fits, it never will again.
-      for (let s = 0; s < sizes.length && kits.length < MAX_FILL_UNITS;) {
+      for (let s = 0; s < sizes.length && kits.length < MAX_FILL_UNITS && kits.length - before < most;) {
         const { request, build } = sizes[s];
         const sample = build({ x: 0, z: 0, width: request.width, depth: request.depth, turned: false });
         const pods = kits.reduce((sum, kit) => sum + kit.pods.length, sample.pods.length);
@@ -677,6 +718,9 @@ export function write(
   const litres = kits.reduce((sum, kit) => sum + litresOf(kit), 0);
   const slots = pod - placements.length;
   const missing = brief.wanted.filter((crop) => !planting.grown.has(crop));
+  const brightest = Math.max(balcony.avgDailySunHours, ...balcony.sunZones.map(({ estimatedSunHours }) => estimatedSunHours));
+  const tooDark = missing.filter((crop) => !lightFactor(crop, brightest)), noRoom = missing.filter((crop) => !tooDark.includes(crop));
+  const extras = demand.assumed ? [] : placements.filter(({ cropId }) => !brief.crops.includes(cropId as CropId));
   const top = harvest.filter(({ monthlySavingsInr }) => monthlySavingsInr > 0).slice(0, 2);
   const equipmentSqFt = kits.reduce((sum, { spot }) => sum + spot.width * spot.depth, 0);
   const grownGrams = harvest.reduce((sum, crop) => sum + crop.monthlyGrams, 0);
@@ -717,8 +761,11 @@ export function write(
       ...((balcony.dimensionConfidence === 'estimated') ? ['The balcony size is a guess from the photo. Measure the length and width before buying anything.'] : []),
       ...(brief.budget > 0 && setupInr > brief.budget ? [`Setup is ${inr(setupInr - brief.budget)} over your budget. This is the cheapest plan we could make.`] : []),
       ...(!powered ? ['No socket nearby, so this uses still water, which grows a little less. A weatherproof socket would allow towers and rails.'] : []),
-      ...(missing.length ? [`There is no suitable spot for ${missing.map(shortName).join(', ')}${brief.budget > 0 ? ' within these limits' : ''}.`] : []),
+      ...(tooDark.length ? [`This balcony does not get enough sun for ${tooDark.map(shortName).join(', ')}.`] : []),
+      ...(noRoom.length ? [`${noRoom.map(shortName).join(', ')} did not fit with the rest${brief.budget > 0 || brief.careMinutes ? ' within these limits' : ''}.`] : []),
+      ...(extras.length ? [`${extras.length} of the ${placements.length} plants fill leftover space with crops you did not mention: ${[...new Set(extras.map(({ cropId }) => shortName(cropId as CropId)))].join(', ')}.`] : []),
       ...(brief.careMinutes && plan.careMinutes > brief.careMinutes ? [`Needs about ${plan.careMinutes} minutes a day, more than the ${brief.careMinutes} you have.`] : []),
+      ...(!brief.careMinutes && plan.careMinutes > LONG_CARE_MINUTES ? [`Needs about ${plan.careMinutes} minutes of care a day.`] : []),
       ...(netInr <= 0 ? ['This costs more to run than it saves.'] : []),
       ...(netInr > 0 && paybackWeeks > WORTHWHILE_MONTHS * WEEKS_PER_MONTH ? ['This takes more than 3 years to pay for itself.'] : []),
       ...(surplusPercent >= 10 ? [`About ${surplusPercent}% of the harvest is more than you buy now. We do not count it as savings, so plan to share or sell it.`] : []),
@@ -775,7 +822,7 @@ export function designFarmlet(balcony: BalconyProfile, consume: PlannerHousehold
 
   const limit = fullest ? whatStopsMore(space, brief, floor, fullest, hitUnitLimit) : '';
   const saving = usable.filter(({ netInr }) => netInr > 0);
-  if (!saving.length) {
+  if (!saving.length && !(fullest && fullest.netInr > 0)) {
     const plan = fullest ?? pickBest(usable, ({ netInr }) => netInr)!;
     return {
       status: 'no_saving', message: 'Plants can grow here, but they would cost more to run than they save.',
@@ -783,7 +830,7 @@ export function designFarmlet(balcony: BalconyProfile, consume: PlannerHousehold
     };
   }
 
-  const bestNet = pickBest(saving, SCORE.most_savings)!;
+  const bestNet = pickBest(saving.length ? saving : [fullest!], SCORE.most_savings)!;
   // "Cheap" and "easy" only help if the plan still does a fair share of the job.
   const useful = saving.filter((plan) => plan.netInr >= bestNet.netInr * USEFUL_SHARE && plan.netInr <= bestNet.netInr);
   const chosen: { goal: DesignPriority; plan: Candidate }[] = [];

@@ -350,3 +350,9 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
 - **A GLM plan is used only if** it has clearly more plants, or about as many (95%) and is no worse on money.
 - **Time limit:** GLM 5.3 starts as a spare if Flash fails or is silent for 12 s, and both stop at 32 s. The whole call takes at most about 36 s.
 - **For Antigravity:** the route steps in the 18:00 entry are unchanged (`designFarmletWithAi`, `maxDuration = 60`). Do not wait on it: show the instant plans first.
+
+## [2026-12-28 18:40 IST] Claude Code — Brain Tested on 7 Balconies x 6 Families, and What It Fixed
+- **Fixed in `src/planner/`:** fruit the family asked for now gets its buckets before large walls take the floor; lettuce, bok choy and sarson fit in crates (plants moved to 18 cm apart); tall crops can use a wall's open top tier; the `no_saving` status no longer appears on a plan that saves money. Large terraces plan in under 2 s.
+- **New warnings on plans:** crops that lack sun, crops that did not fit, how many plants are crops the family never mentioned, and more than 30 minutes of care a day.
+- **GLM request:** names the allowed systems and the crops asked for, builds one bucket per fruit listed, and shrinks a wall to fit the budget. If our planner chose the crops, the plan says so.
+- No contract or route changes.

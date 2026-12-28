@@ -187,3 +187,28 @@ test('a reason is shown only when it is whole, plain and true of its unit', () =
   assert.equal(say('This sentence never ends'), '');
   assert.equal(say(null), '');
 });
+
+test('families get what they asked for on every balcony that has the room and the sun', () => {
+  const shop = (ids: CropId[]) => ({
+    ...household, monthlyBudgetCapInr: 0, wantsToGrow: ids,
+    items: ids.map((cropId) => ({ cropId, cropName: cropId, frequency: 'weekly' as const, weeklyGrams: 300, weeklySpendInr: 0 })),
+  });
+  const fruit = shop(['cherry_tomato', 'green_chilli', 'capsicum', 'brinjal', 'strawberry']);
+  const salad = shop(['lettuce', 'cherry_tomato', 'cucumber', 'spring_onion', 'basil']);
+  for (const home of [fruit, salad]) for (const b of [balcony, { ...balcony, hasPowerOutletNearby: false }]) {
+    const [plan] = designFarmlet(b, home).plans;
+    assert.deepEqual(home.wantsToGrow.filter((id) => !plan.harvest.some(({ cropId }) => cropId === id)), []);
+  }
+  // Extra plants they never mentioned are pointed out, and so is a crop that lacks sun.
+  assert.match(designFarmlet(balcony, fruit).plans[0].warnings.join(), /crops you did not mention/);
+  const shade = { ...balcony, avgDailySunHours: 2.5, sunZones: [] };
+  assert.match(designFarmlet(shade, fruit).plans[0].warnings.join(), /not get enough sun for Cherry Tomato/);
+});
+
+test('three crops in one bucket become three buckets, and a dear wall gets smaller until it is affordable', () => {
+  assert.equal(repair([{ ...wall, ...bucket, crops: ['cherry_tomato', 'cherry_tomato', 'green_chilli'] }]).kits.length, 3);
+  const { kits } = repair([{ ...wall, channelsPerTier: 3 }], balcony, { ...household, monthlyBudgetCapInr: 20_000 });
+  assert.ok(kits[0].pods.length >= 110, `${kits[0].pods.length}`);
+  // Six tiers only fit with the smallest gap
+  assert.equal(repair([{ ...wall, tierSpacingFt: 1.2 }]).kits[0].spec!.tiers, 6);
+});

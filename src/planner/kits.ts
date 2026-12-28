@@ -32,7 +32,7 @@ const TIER_FT = 0.75;
 
 export const KIT_LITERS: Record<KitType, number> = { crate: 28, tower: 40, rail: 50, bucket: 15 };
 export const litresOf = (kit: PlacedKit): number => kit.litres ?? KIT_LITERS[kit.type];
-export const PITCH_CM: Record<KitType, number> = { crate: 16, tower: 20, rail: 19, bucket: 45 };
+export const PITCH_CM: Record<KitType, number> = { crate: 18, tower: 20, rail: 19, bucket: 45 };
 export const needsSocket = (type: KitType): boolean => type === 'tower' || type === 'rail';
 
 export const towerTiers = (ceilingFt: number): number => Math.min(5, Math.floor((ceilingFt - 2.5) / TIER_FT));
@@ -65,7 +65,7 @@ export function buildTower(spot: Placed, tiers: number): PlacedKit {
 
 export function buildKit(type: KitType, spot: Placed, ceilingFt: number): PlacedKit {
   if (type === 'crate') {
-    const pods = [-0.27, 0.27].flatMap((dz) => [-0.66, 0, 0.66].map((dx) => place(spot, dx, 0.9, dz)));
+    const pods = [-0.296, 0.296].flatMap((dz) => [-0.66, 0, 0.66].map((dx) => place(spot, dx, 0.9, dz)));
     return { type, spot, pods, topFt: 0.9 };
   }
   if (type === 'bucket') return { type, spot, pods: [place(spot, 0, 1, 0)], topFt: 1 };

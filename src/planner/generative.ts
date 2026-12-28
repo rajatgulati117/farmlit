@@ -66,9 +66,11 @@ For each structure choose the system, its size, where it stands, its feed and it
 
 Rules:
 - One structure has one tank and one feed. Crops of another feed need another structure.
-- Fruiting crops grow only in buckets, one plant in each. Repeat the bucket for more plants. Buckets grow nothing else.
-- Use only the allowed systems and stay within the budget.
-- Sizes: an nft_wall has 1 to 6 tiers, 1 to 3 channels per tier, 4 to 15 pods per channel, and tiers 1 to 2 ft apart. A tier gap less 0.25 ft must be taller than its crops. A tower has 3 to 7 tiers of 4 pods. For crates and buckets give 1 for all sizes.
+- Fruiting crops grow only in buckets, one plant in each. List one crop for each bucket you want, so three crops means three buckets. Buckets grow nothing else.
+- Use only the allowed systems. Add up the prices: everything together must stay within the budget.
+- Include every crop the family asked to grow, if it can grow here.
+- Each design must fill the free floor or use up the budget. When a wall does not take all of the floor, add towers, crates or buckets.
+- Sizes: an nft_wall has 1 to 6 tiers, 1 to 3 channels per tier, 4 to 15 pods per channel, and tiers 1 to 2 ft apart. A 1 ft gap suits crops up to 22 cm and allows the most tiers. Taller crops can go on the top tier. A tower has 3 to 7 tiers of 4 pods. For crates and buckets give 1 for all sizes.
 - place: railing is the outer long side, house_wall the inner long side, left_end and right_end the short sides.
 
 "why" is one short sentence for the family on why this structure suits them: its light, its height or its crops. Use everyday words and no numbers, and do not mention other structures.
@@ -143,6 +145,8 @@ function askFor(space: Space, brief: Brief, solver: PlannedFarmlet, notes: strin
         `KEPT CLEAR (x runs from the left end, z from the house wall to the railing):\n${space.blocked.map((area) => `- ${describeArea(area)}${area.fromFt ? `, from ${area.fromFt} ft up` : ''}`).join('\n') || '- nothing'}`,
         `SUN:\n${balcony.sunZones.map(({ bounds: b, estimatedSunHours }) => `- ${describeArea({ x: (b.x + b.width / 2) * length, z: (b.z + b.depth / 2) * width, width: b.width * length, depth: b.depth * width })}: ${estimatedSunHours} h`).join('\n') || `- ${balcony.avgDailySunHours} h everywhere`}`,
         `SIZES AND PRICES HERE (tiers, channels and pods can be anything smaller):\n${sizesFor(space, brief).map((line) => `- ${line}`).join('\n')}`,
+        `ALLOWED SYSTEMS: ${allowed.join(', ')}. ${balcony.hasPowerOutletNearby ? '' : 'There is no socket, so nothing with a pump: no nft_wall and no tower.'}`,
+        ...(brief.wanted.length ? [`THE FAMILY ASKED TO GROW: ${brief.wanted.filter((id) => crops.some((card) => card.id === id)).join(', ')}.`] : []),
         `BUDGET: ${brief.budget > 0 ? `${brief.budget} rupees for everything` : 'no limit'}.${brief.careMinutes ? ` TIME: ${brief.careMinutes} minutes a day.` : ''}`,
         `CROPS THAT CAN GROW HERE (rupees per plant):\n${crops.map((card) => `- ${cropLine(card, podsNeeded.get(card.id) ?? 0, worth(card.id), Math.round(podRunningCost(card.id)))}`).join('\n')}`,
         `FACTS:\n${facts.filter(({ id }) => !ALREADY_SAID.has(id)).map(({ text }) => `- ${text}`).join('\n')}`,
@@ -163,15 +167,16 @@ const PROBLEM_TEXT: Record<Problem, string> = {
   limits: 'it did not fit the budget or your time',
 };
 
-/** Longer walls first give way in length, then in channels, before a unit is left out. */
-function* smaller(unit: CustomUnit): Generator<CustomUnit> {
-  yield unit;
-  if (unit.type !== 'rail') return;
-  for (let channelsPerTier = unit.spec.channelsPerTier; channelsPerTier >= 1; channelsPerTier--) {
-    for (let podsPerChannel = unit.spec.podsPerChannel; podsPerChannel >= 4; podsPerChannel--) {
-      yield { ...unit, spec: { ...unit.spec, channelsPerTier, podsPerChannel } };
-    }
-  }
+/** The unit as asked, then every smaller one, the most plants first, and fewer channels first among equals, because they shade each other less. */
+function smaller(unit: CustomUnit): CustomUnit[] {
+  const { type, spec } = unit;
+  const count = (size: CustomUnit) => size.spec.tiers * size.spec.channelsPerTier * size.spec.podsPerChannel;
+  const down = (from: number, to: number) => Array.from({ length: Math.max(1, from - to + 1) }, (_, i) => from - i);
+  const wall = type === 'rail';
+  return down(spec.tiers, wall ? WALL.tiers[0] : TOWER.tiers[0]).flatMap((tiers) =>
+    down(spec.channelsPerTier, wall ? 1 : spec.channelsPerTier).flatMap((channelsPerTier) =>
+      down(spec.podsPerChannel, wall ? WALL.podsPerChannel[0] : spec.podsPerChannel).map((podsPerChannel) => ({ ...unit, spec: { ...spec, tiers, channelsPerTier, podsPerChannel } }))))
+    .sort((a, b) => count(b) - count(a) || a.spec.channelsPerTier - b.spec.channelsPerTier);
 }
 
 /** Where on the side the model named a unit goes first */
@@ -197,6 +202,16 @@ function podSpacingFor(cropIds: CropId[], channelsPerTier: number): number {
   return round(gap);
 }
 
+/** A bucket holds one plant, so three crops in one bucket means three buckets */
+const onePlantEach = (asked: Proposal): Proposal[] =>
+  (asked.system === 'bucket' && Array.isArray(asked.crops) && asked.crops.length > 1 ? asked.crops.map((crop) => ({ ...asked, crops: [crop] })) : [asked]);
+
+/** The widest gap at or below the one asked for that still leaves room for all the tiers */
+function gapFor(tiers: number, gapFt: number, ceilingFt: number): number {
+  for (let gap = Math.min(gapFt, WALL.tierSpacingFt[1]); gap > WALL.tierSpacingFt[0]; gap -= 0.05) if (wallTiersFor(ceilingFt, gap) >= tiers) return round(gap);
+  return WALL.tierSpacingFt[0];
+}
+
 type Arrange = 'as_asked' | 'snug' | 'ends';
 /**
  * Builds what was proposed, each unit as near as possible to the side it was
@@ -214,7 +229,7 @@ export function checkAndRepair(space: Space, brief: Brief, proposals: Proposal[]
 
   const plantsAsked = ({ system, tiers, channelsPerTier, podsPerChannel }: Proposal) =>
     system === 'nft_wall' || system === 'tower' ? tiers * channelsPerTier * podsPerChannel || 0 : system === 'crate' ? 6 : 1;
-  const units = proposals.slice(0, MAX_UNITS).map((asked, index) => ({ asked, index }));
+  const units = proposals.flatMap(onePlantEach).slice(0, MAX_UNITS).map((asked, index) => ({ asked, index }));
   if (arrange !== 'as_asked') units.sort((a, b) => plantsAsked(b.asked) - plantsAsked(a.asked));
   units.forEach(({ asked, index }, turn) => {
     const type = TYPE_OF[asked.system];
@@ -232,7 +247,7 @@ export function checkAndRepair(space: Space, brief: Brief, proposals: Proposal[]
     const options: { width: number; depth: number; clearHeightFt: number; canTurn?: boolean; build: (spot: Placed) => PlacedKit }[] = [];
     if (type === 'rail' || type === 'tower') {
       const { tiers, channelsPerTier, podsPerChannel, tierSpacingFt } = asked;
-      const unit = buildable({ type, spec: { tiers, channelsPerTier, podsPerChannel, tierSpacingFt, podSpacingFt: podSpacingFor(cropIds, channelsPerTier) }, feed, cropIds }, ceiling);
+      const unit = buildable({ type, spec: { tiers, channelsPerTier, podsPerChannel, tierSpacingFt: gapFor(tiers, tierSpacingFt, ceiling), podSpacingFt: podSpacingFor(cropIds, channelsPerTier) }, feed, cropIds }, ceiling);
       if (!unit) { repairs.push(`${name} left out, because the ceiling is too low`); return; }
       if (unit.spec.tiers !== tiers) repairs.push(`${name} given ${unit.spec.tiers} tiers, which is what can be built and reached`);
       for (const option of smaller(unit)) options.push({ ...sizeOf(option), build: (spot) => buildCustom(option, spot) });
@@ -241,12 +256,16 @@ export function checkAndRepair(space: Space, brief: Brief, proposals: Proposal[]
     }
 
     let problem: Problem | null = null;
+    // Fewer tiers do not help a wall that is too long for the floor.
+    const tooLarge = new Set<string>();
     for (const [i, { build, ...size }] of options.entries()) {
       if (!isWithinLimits([...kits, build(ORIGIN)], brief)) { problem ??= 'limits'; continue; }
+      const footprint = `${size.width}x${size.depth}`;
+      if (tooLarge.has(footprint)) continue;
       const wish = spotAt(place, size, balcony, Boolean(size.canTurn));
       const near = arrange === 'ends' && type !== 'bucket' ? spotAt(turn % 2 ? 'left_end' : 'right_end', size, balcony, Boolean(size.canTurn)) : wish;
       const spot = findSpot(space, size, at, { ...(arrange === 'snug' ? { style: 'snug' as const } : { near }), accept: (to) => isLit(balcony, brief, [...kits, build(to)]) });
-      if (!spot) { problem ??= 'space'; continue; }
+      if (!spot) { problem ??= 'space'; tooLarge.add(footprint); continue; }
       const kit = build(spot);
       kits = [...kits, kit]; at = withUnit(at, spot);
       whys.push(isThere(place, spot, wish) ? asked.why : '');
@@ -322,7 +341,8 @@ const MEASURE: Record<DesignPriority, (plan: PlannedFarmlet) => number> = {
  */
 function holdsUp(goal: DesignPriority, plan: PlannedFarmlet, solver: PlannedFarmlet, wanted: CropId[]): boolean {
   const met = ({ harvest }: PlannedFarmlet) => wanted.filter((id) => harvest.some(({ cropId }) => cropId === id)).length;
-  if (met(plan) < met(solver)) return false;
+  // As in our own planner, what the family asked for comes before the number of plants.
+  if (met(plan) !== met(solver)) return met(plan) > met(solver);
   const [mine, ours] = [plan, solver].map(({ economics: e }) => e);
   const noWorse = mine.monthlyNetSavingsInr > ours.monthlyNetSavingsInr ||
     (mine.monthlyNetSavingsInr === ours.monthlyNetSavingsInr && mine.setupCostInr <= ours.setupCostInr);
@@ -345,17 +365,18 @@ function build(space: Space, brief: Brief, solver: PlannedFarmlet, reply: Reply,
       .filter((plan) => plants(plan.kits.slice(0, kits.length)) * 2 > plan.plants);
     const best = goal === 'most_plants' ? pickFullest(choices)
       : choices.reduce<Candidate | undefined>((a, b) => (a && scoreOf(goal, a) >= scoreOf(goal, b) ? a : b), undefined);
-    return { ...checked, kits, longer, best };
+    return { ...checked, kits, longer, best, open };
   })).filter((design) => design.best);
   if (!designs.length) return null;
 
   const winner = goal === 'most_plants' ? pickFullest(designs.map(({ best }) => best!)) : undefined;
-  const { kits, repairs, whys, longer, best } = designs.find((design) => design.best === winner)
+  const { kits, repairs, whys, longer, best, open } = designs.find((design) => design.best === winner)
     ?? designs.reduce((a, b) => (scoreOf(goal, a.best!) >= scoreOf(goal, b.best!) ? a : b));
   // Units are only ever dropped from the end, and extra ones added after the model's.
   const kept = Math.min(kits.length, best!.kits.length);
   const changes = [
     ...repairs, ...(longer ? [`${longer} NFT ${longer > 1 ? 'walls' : 'wall'} made longer to use the free floor`] : []),
+    ...(best!.kits[0] === open[0] ? ['our planner chose the crops, because its choice saves more or grows more of what you asked for'] : []),
     ...(kept < kits.length ? ['some units left out to stay within the budget or your time'] : []),
   ];
   const reasons = whys.slice(0, kept).map((why, k) => plainReason(why, kits[k].type, best!.planting.crops[k].filter((id) => id !== null)));
