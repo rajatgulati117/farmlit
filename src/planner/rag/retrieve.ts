@@ -29,5 +29,6 @@ export function retrieve(need: Need): { crops: CropCard[]; facts: Fact[] } {
   };
 }
 
-export const cropLine = (card: CropCard, podsNeeded = 0): string =>
-  `${card.id}: ${card.feed} feed, EC ${card.ecRange.join('-')}, pH ${card.phRange.join('-')}, ${card.spacingCm} cm apart, ${card.canopyHeightCm} cm tall, roots ${card.rootDepthCm} cm, ${HOURS_NEEDED[card.sun]} h sun, ${card.yieldGramsPerPodPerMonth} g a pod a month, grows in ${card.growsIn === 'bucket' ? 'a bucket only' : 'walls, towers, crates'}${podsNeeded ? `, family needs ${podsNeeded} plants` : ''}. ${card.note}`;
+/** One line for the design model. EC and pH stay out: the planner already grouped the crops by feed. */
+export const cropLine = (card: CropCard, podsNeeded: number, worthInr: number, costInr: number): string =>
+  `${card.id}: ${card.growsIn === 'bucket' ? 'bucket only' : `${card.feed} feed`}, ${card.canopyHeightCm} cm tall, ${HOURS_NEEDED[card.sun]} h sun, costs ${costInr} a month${podsNeeded ? `, saves ${worthInr} a month for each of the first ${podsNeeded} plants` : ', saves nothing'}. ${card.note}`;

@@ -130,7 +130,7 @@ function lightFactor(id: CropId, hours: number): number {
   return ratio < 0.5 ? 0 : Math.min(1, ratio);
 }
 
-const podRunningCost = (id: CropId): number =>
+export const podRunningCost = (id: CropId): number =>
   (isFruiting(id) ? LITRES_PER_DAY.fruiting : LITRES_PER_DAY.leafy) * 30 * NUTRIENT_INR_PER_LITRE + RESEED_INR_PER_POD_PER_MONTH;
 
 const suits = (id: CropId, type: KitType, kit: Pick<PlacedKit, 'pitchCm' | 'headroomCm'> = {}): boolean =>

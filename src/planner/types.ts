@@ -106,8 +106,12 @@ export type DesignStatus =
 
 export interface FarmletDesign {
   status: DesignStatus; message: string; plans: PlannedFarmlet[];
-  /** Only set by `designFarmletWithAi`: whether the model designed the first plan, and why not if it did not */
-  ai?: { used: boolean; model?: string; note: string };
+  /** Only set by `designFarmletWithAi`: whether the model designed the first plan, how much better it is, and why not if it did not */
+  ai?: {
+    used: boolean; model?: string; note: string;
+    /** How the model's plan differs from the one the planner made by itself. All zero means it only matched it. */
+    gain?: { plants: number; monthlyInr: number; setupInr: number };
+  };
 }
 
 /** Answers from the live interview. Optional, so any HouseholdConsumeProfile still works. */

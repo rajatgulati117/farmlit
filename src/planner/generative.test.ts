@@ -1,23 +1,25 @@
 import assert from 'node:assert/strict';
-import { afterEach, test } from 'node:test';
+import { afterEach, mock, test } from 'node:test';
 import { CROP_EXTRAS, CROPS, type CropId } from '@/data/crops';
 import type { BalconyProfile } from '@/types/contracts';
 import { MOCK_BALCONY_PROFILE as balcony, MOCK_HOUSEHOLD_PROFILE as household } from '@/types/fixtures';
 import { channelsOf } from './custom';
 import { checkAndRepair, designFarmletWithAi, plainReason, type Proposal } from './generative';
-import { createSpace, usableFloorSqFt } from './layout';
+import { createSpace } from './layout';
 import { designFarmlet, readBrief } from './plans';
 import { CROP_CARDS } from './rag/crops';
 import { HARDWARE_FACTS } from './rag/hardware';
 
 const free = { ...household, monthlyBudgetCapInr: 0 };
 const wall: Proposal = {
-  system: 'nft_wall', tiers: 6, channelsPerTier: 2, podsPerChannel: 10, tierSpacingFt: 1, podSpacingFt: 0.5,
-  centerXFt: 4.9, centerZFt: 3.4, alongSideWall: false, feed: 'medium', crops: ['palak', 'pudina'],
+  system: 'nft_wall', tiers: 6, channelsPerTier: 2, podsPerChannel: 10, tierSpacingFt: 1,
+  place: 'railing', feed: 'medium', crops: ['palak', 'pudina'], why: 'It stands in the best light.',
 };
 const repair = (proposals: Proposal[], b: BalconyProfile = balcony, h = free) => checkAndRepair(createSpace(b), readBrief(b, h, {}), proposals);
 
 const realFetch = globalThis.fetch, saved = { ...process.env };
+const designs = (...sets: Partial<Proposal>[][]) => JSON.stringify({ designs: sets.map((structures) => ({ structures })) });
+const bucket: Partial<Proposal> = { system: 'bucket', tiers: 1, channelsPerTier: 1, podsPerChannel: 1, tierSpacingFt: 1, place: 'railing', feed: 'strong', crops: ['cherry_tomato'], why: 'Tomatoes save the most.' };
 afterEach(() => { globalThis.fetch = realFetch; process.env = { ...saved }; });
 /** Answers each call with the next reply: a string is the model's text, a number is an HTTP error */
 function fakeModel(replies: (string | number | { finish: string })[]) {
@@ -68,48 +70,69 @@ test('crops that need different feeds never share a tank, and electricity is fre
   }
 });
 
-test('a sound proposal is built as it is', () => {
-  const { kits, repairs } = repair([wall]);
+test('a sound proposal is built as asked, at the side it was meant for', () => {
+  const { kits, repairs, whys } = repair([wall]);
   assert.deepEqual(repairs, []);
+  assert.deepEqual(whys, [wall.why]);
   assert.equal(kits[0].pods.length, 120);
-  assert.deepEqual([kits[0].spot.x, kits[0].spot.z], [4.9, 3.4]);
+  assert.ok(kits[0].spot.z > 2.5, 'by the railing');
   assert.equal(channelsOf(kits[0].spec!).length, 12);
+  const [turned] = repair([{ ...wall, podsPerChannel: 5, place: 'right_end' }], { ...balcony, obstructions: [], dimensionsFt: { length: 9, width: 7, height: 9 } }).kits;
+  assert.ok(turned.spot.turned && turned.spot.x > 7);
+  // Lettuce needs 18 cm, so its plants stand further apart.
+  assert.ok(repair([{ ...wall, channelsPerTier: 1, feed: 'mild', crops: ['lettuce'] }]).kits[0].pitchCm! >= 18);
 });
 
-test('a proposal that breaks a rule is moved, made smaller or left out', () => {
-  const problem = (change: Partial<Proposal>, ...before: Proposal[]) => {
-    const { kits, repairs } = repair([...before, { ...wall, ...change }]);
-    const { length, width } = balcony.dimensionsFt;
-    for (const { spot: s } of kits) assert.ok(s.x - s.width / 2 >= -0.02 && s.x + s.width / 2 <= length + 0.02 && s.z - s.depth / 2 >= -0.02 && s.z + s.depth / 2 <= width + 0.02);
-    return { kits, text: repairs.join() };
-  };
-  assert.match(problem({ centerXFt: 40 }).text, /moved.*outside/);
-  assert.match(problem({ centerXFt: 3, centerZFt: 2 }).text, /AC air/);
-  assert.match(problem({ centerZFt: 2 }).text, /moved/);
-  assert.match(problem({ podsPerChannel: 15 }).text, /made smaller/);
-  assert.match(problem({}, wall).text, /NFT wall 2/);
-  const silly = problem({ tiers: 99, channelsPerTier: 0, podsPerChannel: NaN, tierSpacingFt: -4, centerXFt: NaN });
+test('a proposal that breaks a rule is made smaller or left out', () => {
+  assert.match(repair([{ ...wall, podsPerChannel: 15 }]).repairs.join(), /made smaller, because there was no free spot/);
+  assert.match(repair([wall, wall]).repairs.join(), /NFT wall 2/);
+  assert.match(repair([wall], balcony, { ...household, monthlyBudgetCapInr: 6000 }).repairs.join(), /budget/);
+  const silly = repair([{ ...wall, tiers: 99, channelsPerTier: 0, podsPerChannel: NaN, tierSpacingFt: -4, place: 'roof' as never }]);
   assert.ok(silly.kits.every(({ pods }) => pods.every(({ y }) => y <= 6.5)));
   assert.deepEqual(repair([wall], { ...balcony, hasPowerOutletNearby: false }).kits, []);
 });
 
 test('the model designs the first plan, and its slips are corrected', async () => {
-  const calls = fakeModel([JSON.stringify({ reason: 'One tall wall by the railing gets the best light. It has 999 plants.', structures: [{ ...wall, channelsPerTier: 3, centerXFt: 4 }] })]);
+  const calls = fakeModel([designs([{ ...wall, channelsPerTier: 3, podsPerChannel: 15, why: 'It has the best light. It holds 999 plants.' }], [bucket])]);
   const design = await designFarmletWithAi(balcony, free);
   assert.ok(design.ai?.used, design.ai?.note);
   assert.equal(design.plans[0].designedBy, 'ai');
   assert.ok(design.plans[0].space.plants >= 150);
   const told = design.plans[0].reasoningSteps.map(({ summary }) => summary).join(' ');
   assert.match(told, /best light/);
+  assert.match(told, /made smaller/);
   assert.doesNotMatch(told, /999/);
   assert.equal(new Set(design.plans.map(({ id }) => id)).size, design.plans.length);
+  assert.equal(calls.length, 1);
   assert.equal(calls[0].url, 'https://api.sarvam.ai/v2/chat/completions');
   assert.deepEqual([calls[0].body.model, calls[0].body.reasoning_effort], ['glm5.3-flash', 'low']);
 });
 
+test('the model can beat our own planner, and is told prices but not our layout', async () => {
+  const dark = { ...balcony, hasPowerOutletNearby: false };
+  const crate = { ...bucket, system: 'crate' as const, feed: 'medium' as const, crops: ['palak', 'pudina'], why: '' };
+  const calls = fakeModel([designs([bucket, bucket, crate, crate, bucket, bucket, bucket, bucket])]);
+  const { ai, plans } = await designFarmletWithAi(dark, { ...household, monthlyBudgetCapInr: 5000 });
+  assert.ok(ai?.used && ai.gain!.monthlyInr > 0 && ai.gain!.plants >= 0, ai?.note);
+  assert.ok(plans[0].structures.some(({ systemType }) => systemType === 'dutch_bucket'));
+  const asked = calls[0].body.messages.map(({ content }) => content).join();
+  assert.match(asked, /cherry_tomato: bucket only.*saves \d+ a month/);
+  assert.doesNotMatch(asked, /DWC Crate/);
+});
+
+test('a plan that is worse on money is not used, even with as many plants', async () => {
+  const dark = { ...balcony, hasPowerOutletNearby: false }, home = { ...household, monthlyBudgetCapInr: 5000 };
+  for (const crop of ['strawberry', 'capsicum']) {
+    fakeModel([designs(Array.from({ length: 18 }, () => ({ ...bucket, crops: [crop] })))]);
+    const design = await designFarmletWithAi(dark, home), own = designFarmlet(dark, home);
+    assert.ok(design.plans[0].economics.monthlyNetSavingsInr >= own.plans[0].economics.monthlyNetSavingsInr);
+    assert.ok(design.plans[0].space.plants >= own.plans[0].space.plants * 0.95);
+  }
+});
+
 test('when the model fails, the family still gets our own plan', async () => {
   const own = designFarmlet(balcony, free);
-  for (const replies of [[500, 500], [{ finish: 'length' }, '{"structures": ['], ['{"reason":"x","structures":[]}', '{"reason":"x","structures":[{"system":"hoverboard"}]}']]) {
+  for (const replies of [[500, 500], [{ finish: 'length' }, '{"designs": ['], ['{"designs":[]}', '{"designs":[{"structures":[]}]}'], ['{}', '{"designs":[{"structures":[{"system":"hoverboard"}]}]}']]) {
     const calls = fakeModel(replies);
     const design = await designFarmletWithAi(balcony, free);
     assert.equal(calls.length, 2);
@@ -130,7 +153,7 @@ test('the model and address come from the environment', async () => {
 });
 
 test('a budget and refused crops also bind the model', async () => {
-  fakeModel([JSON.stringify({ reason: '', structures: [wall, wall, { ...wall, system: 'tower' }] })]);
+  fakeModel([designs([wall, wall, { ...wall, system: 'tower' }])]);
   const { plans } = await designFarmletWithAi(balcony, { ...household, monthlyBudgetCapInr: 12_000, doesNotWant: ['palak'] });
   for (const plan of plans) {
     assert.ok(plan.economics.setupCostInr <= 12_000);
@@ -138,8 +161,29 @@ test('a budget and refused crops also bind the model', async () => {
   }
 });
 
-test('the reason keeps plain words only', () => {
-  assert.equal(plainReason('It suits you. It holds 200 plants! It is *bold*. Light is best there.'), 'It suits you. Light is best there.');
-  assert.equal(plainReason(null), '');
-  assert.ok(usableFloorSqFt(createSpace(balcony)) > 0);
+test('the second model starts when the first is slow, and the first good answer wins', async () => {
+  process.env.SARVAM_API_KEY = 'test';
+  const asked: string[] = [];
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    const { model } = JSON.parse(String(init.body)); asked.push(model);
+    if (model === 'glm5.3-flash') return new Promise((_, reject) => init.signal!.addEventListener('abort', () => reject(new Error('stopped'))));
+    return Response.json({ choices: [{ message: { content: designs([{ ...wall, channelsPerTier: 3, podsPerChannel: 11 }]) } }] });
+  }) as typeof fetch;
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const waiting = designFarmletWithAi(balcony, free);
+    for (let i = 0; i < 20; i++) { await new Promise(setImmediate); mock.timers.tick(1000); }
+    const { ai } = await waiting;
+    assert.deepEqual(asked, ['glm5.3-flash', 'glm5.3']);
+    assert.equal(ai?.model, 'glm5.3');
+  } finally { mock.timers.reset(); }
+});
+
+test('a reason is shown only when it is whole, plain and true of its unit', () => {
+  const say = (text: unknown) => plainReason(text, 'rail', ['palak', 'pudina']);
+  assert.equal(say('It holds 200 plants! It is *bold*. Spinach gets the best light by the house wall. More.'), 'Spinach gets the best light by the house wall.');
+  assert.equal(say('The low crate sits beside it.'), '');
+  assert.equal(say('Tomato loves the sun here.'), '');
+  assert.equal(say('This sentence never ends'), '');
+  assert.equal(say(null), '');
 });

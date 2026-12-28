@@ -52,7 +52,8 @@ export function explainDesign({ space, usableSqFt, demand, spareCrops, structure
     .map(([id, grams]) => `${shortName(id)} ${Math.ceil(grams / CROPS[id].yieldGramsPerPodPerMonth)}`);
   const clash = zones.length > 1;
   const units = structures.map(({ label }) => label);
-  const repairs = notes.repairs ?? [];
+  const all = notes.repairs ?? [];
+  const repairs = all.length > 4 ? [...all.slice(0, 3), `${all.length - 3} more changes like these`] : all;
   return [
     {
       stage: 'volume_map', title: 'Mapped the space',

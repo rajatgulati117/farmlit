@@ -33,14 +33,14 @@ const factoryUrl = (): string =>
  * SARVAM_TOKEN_FACTORY_MODEL to put another model first, and
  * SARVAM_TOKEN_FACTORY_EFFORT to low, high or max.
  *
- * Measured 2026-12-28: Flash on low answers in about 7 s, GLM 5.3 on low in
- * about 11 s. GLM 5.3 on high took 90 s and spent every token on thinking.
+ * Measured 2026-12-28 with a short prompt: Flash on low answers in about 7 s,
+ * GLM 5.3 on low in about 11 s. A prompt with room to puzzle takes far longer. GLM 5.3 on high took 90 s and spent every token on thinking.
  */
 export function designerModels(): (ChatOptions & { model: string })[] {
   const chosen = process.env.SARVAM_TOKEN_FACTORY_MODEL?.trim();
   const effort = (['low', 'high', 'max'] as const).find((value) => value === process.env.SARVAM_TOKEN_FACTORY_EFFORT?.trim()) ?? 'low';
   return [...new Set([...(chosen ? [chosen] : []), 'glm5.3-flash', 'glm5.3'])].slice(0, 2).map((model) => ({
-    model, url: factoryUrl(), reasoningEffort: effort, temperature: 0.4, maxTokens: 8000, timeoutMs: 25_000, retries: 0,
+    model, url: factoryUrl(), reasoningEffort: effort, temperature: 0.4, maxTokens: 6000, timeoutMs: 25_000, retries: 0,
   }));
 }
 
@@ -81,12 +81,13 @@ interface RequestOptions {
   headers?: Record<string, string>;
   timeoutMs?: number;
   retries?: number;
+  signal?: AbortSignal;
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const key = process.env.SARVAM_API_KEY;
   if (!key) throw new SarvamError('SARVAM_API_KEY is not set. Add it to .env.local.');
-  const { method = 'POST', json, form, headers, timeoutMs = 30_000, retries = 2 } = options;
+  const { method = 'POST', json, form, headers, timeoutMs = 30_000, retries = 2, signal } = options;
 
   for (let attempt = 0; ; attempt++) {
     let failure: SarvamError;
@@ -100,7 +101,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
           ...headers,
         },
         body: json === undefined ? form?.() : JSON.stringify(json),
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
       });
       if (response.ok) return (await response.json()) as T;
       const detail = (await response.text()).slice(0, 300);
@@ -140,6 +141,8 @@ export interface ChatOptions {
   reasoningEffort?: Effort;
   /** Full address, when it is not Sarvam's usual one */
   url?: string;
+  /** Stops the call early */
+  signal?: AbortSignal;
 }
 
 interface ChatResponse {
@@ -148,13 +151,14 @@ interface ChatResponse {
 
 async function complete(
   messages: ChatMessage[],
-  { model = SARVAM_MODELS.dialogue, temperature = 0.2, maxTokens = 1500, timeoutMs, retries, reasoningEffort, url }: ChatOptions,
+  { model = SARVAM_MODELS.dialogue, temperature = 0.2, maxTokens = 1500, timeoutMs, retries, reasoningEffort, url, signal }: ChatOptions,
   extra: Record<string, unknown> = {},
 ): Promise<string> {
   const response = await request<ChatResponse>(url ?? '/v2/chat/completions', {
     json: { model, messages, temperature, max_tokens: maxTokens, ...(reasoningEffort && { reasoning_effort: reasoningEffort }), ...extra },
     timeoutMs,
     retries,
+    signal,
   });
   const choice = response.choices?.[0];
   const content = choice?.message?.content?.trim();

@@ -381,18 +381,6 @@ export function findSpot(space: Space, request: SpotRequest, at: Arrangement, { 
   return null;
 }
 
-export type SpotProblem = 'too_tall' | 'outside' | 'blocked' | 'overlap' | 'path';
-/** What is wrong with standing a unit exactly here, or null when it fits. */
-export function problemAt(space: Space, clearHeightFt: number, at: Arrangement, spot: Placed): SpotProblem | null {
-  const { length, width, height } = space.balcony.dimensionsFt;
-  if (clearHeightFt > height) return 'too_tall';
-  if (spot.x - spot.width / 2 < -EDGE || spot.x + spot.width / 2 > length + EDGE ||
-    spot.z - spot.depth / 2 < -EDGE || spot.z + spot.depth / 2 > width + EDGE) return 'outside';
-  if (space.blocked.some((area) => area.fromFt < clearHeightFt && overlaps(spot, area))) return 'blocked';
-  if (at.placed.some((other) => overlaps(spot, other))) return 'overlap';
-  return leavesWalkway(space, at, spot) ? null : 'path';
-}
-
 /**
  * About how much floor equipment could stand on: what is free of doors,
  * obstructions, AC air and places kept empty, less a path along the balcony.

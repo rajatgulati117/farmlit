@@ -342,3 +342,11 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
   4. Change "running cost" in `RoiTracker.tsx` to say it covers nutrients and seeds.
 - **Env vars, all optional:** `SARVAM_TOKEN_FACTORY_MODEL` (default `glm5.3-flash`, then `glm5.3`), `SARVAM_TOKEN_FACTORY_URL` (default `https://api.sarvam.ai/v2`), `SARVAM_TOKEN_FACTORY_EFFORT` (default `low`). Uses the existing `SARVAM_API_KEY`.
 - **Our estimates, not measurements:** light on lower tiers (40 to 60% of the top tier, set from one published three-tier trial), yields, prices and care minutes. Designs stop at 600 plants.
+
+## [2026-12-28 18:05 IST] Claude Code — GLM Designer: Faster Request, Prices Included, Honest Comparison
+- **Why:** in the first live run GLM's design was used in 9 of 16 runs and only ever matched our own planner's plant count. It was shown our finished layout, and it was not told what each crop saves. It also spent its time on coordinates.
+- **Changed in `src/planner/generative.ts`:** GLM now gets the sizes that fit, their prices and what each crop saves, but not our layout. It returns two different designs and names a side for each unit; code finds the exact spot.
+- **`ai` now also has `gain: { plants, monthlyInr, setupInr }`** compared with our own planner. All zeros means it only matched. `ai.note` says the same in words.
+- **A GLM plan is used only if** it has clearly more plants, or about as many (95%) and is no worse on money.
+- **Time limit:** GLM 5.3 starts as a spare if Flash fails or is silent for 12 s, and both stop at 32 s. The whole call takes at most about 36 s.
+- **For Antigravity:** the route steps in the 18:00 entry are unchanged (`designFarmletWithAi`, `maxDuration = 60`). Do not wait on it: show the instant plans first.
