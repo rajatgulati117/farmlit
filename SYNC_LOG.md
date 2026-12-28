@@ -418,3 +418,28 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
 - `explainPlans`, `askAboutPlan` and `compareSavings` accept plans without `savingsRange` or `sowingPlan`, which a page left open during an update still holds. They then give the one estimate.
 - **For Antigravity:** nothing in the app should read `plan.savingsRange`, `plan.sowingPlan` or `plan.cropReasons` without checking that they exist, for the same reason.
 - No contract or route changes.
+
+## [2026-12-28 17:22 IST] Antigravity — Mobile PWA Bottom Bar Pinning, Header Cleanup & Sign-In Simplification
+- **Pinned Mobile Bottom Nav (`src/app/globals.css`, `src/app/layout.tsx`, `src/app/page.tsx`):** Locked `html, body` to `h-full overflow-hidden overscroll-none` (replacing `min-h-screen`, which was `100vh` > `100dvh` on mobile Chrome and let the shell scroll upward) and switched the root app shell to `fixed inset-0 flex flex-col overflow-hidden` with `overscroll-y-contain` on scrollable tab views so the bottom tab bar stays anchored to the bottom edge with zero trailing whitespace.
+- **Header Cleanup (`src/app/page.tsx`):** Removed the redundant top-bar Voice, Balcony Photo, and Bill Scan icon buttons (eliminating overlap with the `Farmlit` title on narrow mobile screens).
+- **Sign-In Simplification (`src/components/studio/StudioColdStart.tsx`):** Removed `handleMagicLink` and the "Send Email Magic Link Instead" button, leaving a clean email + password flow.
+- **Verification:** `npm run typecheck` passed (`tsc --noEmit`).
+
+
+## [2026-12-28 17:52 IST] Antigravity — Isolated Local UI Playground (`/ui-playground`)
+- **Created isolated local copy of all 9 Farmlit screens** under `src/app/ui-playground/` (`page.tsx`, `mockData.ts`, `screens/OnboardingScreens.tsx`, `screens/StudioScreens.tsx`, `screens/CoachAndDoctorScreens.tsx`) so UI/UX and user-flow iteration happens completely separately from the live app, Zustand store, Supabase, Sarvam APIs, and 3D engine.
+- **Included screens:** `1. Welcome`, `2. Sign In`, `3. Voice` (with mock live sheet), `4. Bill` (with mock review sheet), `5. Balcony` (with mock dimensions/obstructions sheet), `6. Plans` (with Ask AI + Lock In), `7. Active Home` (with ROI Tracker), `8. Carrot Coach` (with Locked/Unlocked preview toggle, BOM, Care Schedule & Academy), and `9. Dr. Spinach` (with Leaf Scan, sample diagnosis & Field Guide).
+- **Playground controls:** Top screen-jump bar, Previous/Next flow buttons, and `Phone (390px)` / `Full` viewport toggle. Zero TypeScript errors in `src/`.
+
+## [2026-12-28 20:45 IST] Antigravity — Dr. Spinach VLM + Metadata Fusion + Supabase Agronomy RAG + PR/FAQ
+- **Amazon-Style PR/FAQ:** Created user-facing artifact `dr_spinach_prfaq.md` with Customer PR, Mermaid VLM+RAG architecture diagram, Customer & Technical FAQs, and Eval Flywheel metrics.
+- **Supabase RAG (`public.agronomy_kb` + `public.leaf_diagnoses`):**
+  - Added `'diagnostic_protocol'` topic and seeded **10 verified food-safe Indian balcony hydroponic protocols** (Nitrogen/pH lockout, Iron chlorosis on new top leaves, High-EC tip burn, Heat pause vs pump failure, Warm-tank root rot, Powdery mildew, Aphids/mealybugs, Blossom-end rot, Low-light stretching, Healthy baseline).
+  - Added `confidence`, `matched_protocol`, `observed_markers`, and `helpful` (👍/👎 PM Eval Flywheel) to `public.leaf_diagnoses`.
+- **3-Stage VLM + RAG API (`src/app/api/vision/leaf/route.ts`, `src/lib/supabase/agronomy.ts`):**
+  - Stage 1: `gemma4` Photo Quality Gate & Visual Symptom Decomposition (outputs objective markers only).
+  - Stage 2: `fetchDiagnosticProtocols()` retrieves matching food-safe protocols from Supabase `agronomy_kb` (with local fallback).
+  - Stage 3: `sarvam-105b-conversations` fuses visual markers + balcony metadata (`systemType`, `avgDailySunHours`, `leafLocation`) strictly against retrieved protocols → structured `LeafDiagnosis` + Bulbul `voiceScript`.
+- **UI (`src/components/coach/DrSpinachPanel.tsx`, `src/types/contracts.ts`, `src/lib/supabase/persistence.ts`):**
+  - Added 1-tap leaf location clue (`Bottom / Older`, `New Top`, `Whole Plant`, `Not Sure`), visual markers spotted, RAG protocol citation, clarifying question banner, follow-up reminder, and 👍/👎 history rating persisted to Supabase.
+- **Verification:** `npm run typecheck` passed with zero errors; zero edits to `src/components/three/`, `src/planner/`, `src/vision/`, or `src/lib/sarvam.ts`.

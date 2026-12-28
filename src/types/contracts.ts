@@ -177,7 +177,12 @@ export interface ReasoningStep {
 
 export interface AgronomyKbEntry {
   id: string;
-  topic: 'nutrient_zone' | 'system_architecture' | 'crop_density' | 'indian_climate';
+  topic:
+    | 'nutrient_zone'
+    | 'system_architecture'
+    | 'crop_density'
+    | 'indian_climate'
+    | 'diagnostic_protocol';
   title: string;
   tags: string[];
   content: string;
@@ -304,4 +309,10 @@ export interface LeafDiagnosis {
   probableCause: string;
   immediateAction: string;
   voiceScript: string;
+  /** VLM + RAG explainability metadata */
+  confidenceLevel?: 'high' | 'medium' | 'low';
+  observedMarkers?: string[];
+  matchedProtocolTitle?: string;
+  followUpQuestion?: string;
+  followUpDays?: number;
 }

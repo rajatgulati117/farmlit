@@ -3,11 +3,16 @@
 import React, { useRef, useState } from 'react';
 import {
   AlertTriangle,
+  BookOpenCheck,
   Camera,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Eye,
+  HelpCircle,
   Loader2,
+  ThumbsDown,
+  ThumbsUp,
   Volume2,
 } from 'lucide-react';
 import type { LeafDiagnosis } from '@/types/contracts';
@@ -17,10 +22,21 @@ import {
   prepareImageForVision,
   stopSpeaking,
 } from '@/lib/clientMedia';
-import { insertUserDiagnosis } from '@/lib/supabase/persistence';
+import {
+  insertUserDiagnosis,
+  rateUserDiagnosis,
+} from '@/lib/supabase/persistence';
 
 type DoctorSubTab = 'diagnose' | 'signs';
 type SignCategory = 'All' | 'Leaves' | 'Roots & Water' | 'Pests & Heat';
+type LeafLocationClue = 'lower_older' | 'upper_new' | 'whole_plant' | 'unsure';
+
+const LOCATION_CLUES: { id: LeafLocationClue; label: string }[] = [
+  { id: 'lower_older', label: 'Bottom / Older Leaves' },
+  { id: 'upper_new', label: 'New Top Leaves' },
+  { id: 'whole_plant', label: 'Whole Plant' },
+  { id: 'unsure', label: 'Not Sure' },
+];
 
 interface SymptomSign {
   id: string;
@@ -45,6 +61,18 @@ const SYMPTOM_SIGNS: SymptomSign[] = [
       'Look at the oldest outer leaves first. If they fade evenly from bright green to pale yellow while new center leaves stay green, nitrogen uptake is blocked.',
     quickFix:
       'Check pH strip (target 5.8–6.4) and refresh half the tank with fresh Hydro A+B mix.',
+  },
+  {
+    id: 'sign-iron',
+    category: 'Leaves',
+    icon: '🌿',
+    bg: 'bg-lime-50',
+    title: 'Yellow New Top Leaves with Green Veins',
+    short: 'Iron lockout from high pH (>6.5)',
+    whatToCheck:
+      'Brand-new top shoots turn bright yellow while leaf veins stay dark green and older bottom leaves look normal.',
+    quickFix:
+      'Lower tank pH to 5.8–6.0 using vinegar or pH-Down; mix 50% RO water if borewell water is hard.',
   },
   {
     id: 'sign-tips',
@@ -92,7 +120,7 @@ const SYMPTOM_SIGNS: SymptomSign[] = [
     whatToCheck:
       'Looks like faint talcum powder dusted on top of leaves, common during monsoon weeks.',
     quickFix:
-      'Snip the spotted leaf cleanly and spray remaining leaves with 1 tsp neem oil + 1L water at dusk.',
+      'Snip the spotted leaf cleanly and spray remaining leaves with 1/2 tsp baking soda + 1/2 tsp neem oil in 1L water at dusk.',
   },
 ];
 
@@ -101,8 +129,13 @@ export function DrSpinachPanel() {
     leafDiagnosis,
     setLeafDiagnosis,
     diagnosisHistory,
+    setDiagnosisHistory,
     prependDiagnosisHistory,
     household,
+    balcony,
+    plans,
+    lockedPlanId,
+    selectedPlanId,
     crops,
     authUser,
   } = useFarmletStore();
@@ -111,11 +144,16 @@ export function DrSpinachPanel() {
   const [subTab, setSubTab] = useState<DoctorSubTab>('diagnose');
   const [previewName, setPreviewName] = useState<string | null>(null);
   const [selectedCropId, setSelectedCropId] = useState<string>('');
+  const [leafLocation, setLeafLocation] =
+    useState<LeafLocationClue>('lower_older');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filterCat, setFilterCat] = useState<SignCategory>('All');
   const [expandedSignId, setExpandedSignId] = useState<string>('sign-yellow');
+
+  const activePlan =
+    plans.find((p) => p.id === (lockedPlanId ?? selectedPlanId)) ?? plans[0];
 
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -133,6 +171,9 @@ export function DrSpinachPanel() {
           image,
           ...(selectedCropId && { cropId: selectedCropId }),
           language: household.preferredLanguage,
+          leafLocation,
+          systemType: activePlan?.primarySystem,
+          avgDailySunHours: balcony.avgDailySunHours,
         }),
       });
       const data = (await res.json()) as {
@@ -155,6 +196,15 @@ export function DrSpinachPanel() {
     } finally {
       setIsAnalyzing(false);
     }
+  };
+
+  const handleRateHistory = async (id: string, helpful: boolean) => {
+    setDiagnosisHistory(
+      diagnosisHistory.map((row) =>
+        row.id === id ? { ...row, helpful } : row
+      )
+    );
+    await rateUserDiagnosis(id, helpful);
   };
 
   const handleSpeak = () => {
@@ -210,11 +260,12 @@ export function DrSpinachPanel() {
         <div className="space-y-4">
           <div>
             <h2 className="text-lg font-extrabold tracking-tight text-gray-900">
-              Dr. Spinach — Instant Leaf Checkup
+              Dr. Spinach — VLM + Agronomy RAG Checkup
             </h2>
             <p className="mt-0.5 text-xs text-gray-500">
-              Upload a close-up leaf photo in daylight for deficiency, pH &amp;
-              pest diagnosis.
+              Combines visual leaf analysis with your balcony&apos;s{' '}
+              {balcony.avgDailySunHours}h sun, system setup, and food-safe
+              hydroponic protocols.
             </p>
           </div>
 
@@ -231,6 +282,29 @@ export function DrSpinachPanel() {
               </option>
             ))}
           </select>
+
+          {/* 1-Tap Metadata Clue (Mobile vs Immobile Nutrient Signal) */}
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-semibold text-gray-600">
+              Where on the plant are the affected leaves?
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {LOCATION_CLUES.map((clue) => (
+                <button
+                  key={clue.id}
+                  type="button"
+                  onClick={() => setLeafLocation(clue.id)}
+                  className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition ${
+                    leafLocation === clue.id
+                      ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+                      : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300'
+                  }`}
+                >
+                  {clue.label}
+                </button>
+              ))}
+            </div>
+          </div>
 
           <input
             ref={fileInputRef}
@@ -250,14 +324,14 @@ export function DrSpinachPanel() {
             {isAnalyzing ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin text-emerald-600" />
-                Dr. Spinach is checking your leaf...
+                Inspecting leaf markers &amp; matching protocols...
               </>
             ) : (
               <>
                 <Camera className="h-4 w-4 text-emerald-600" />
                 {previewName
                   ? `Analyzed: ${previewName}`
-                  : 'Capture / Upload Close-Up Leaf Photo'}
+                  : 'Capture / Upload Daylight Close-Up'}
               </>
             )}
           </button>
@@ -270,21 +344,29 @@ export function DrSpinachPanel() {
 
           {leafDiagnosis && (
             <div className="space-y-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-2xs">
-              <div className="flex items-center justify-between gap-2">
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${
-                    leafDiagnosis.status === 'healthy'
-                      ? 'bg-emerald-50 text-emerald-700'
-                      : 'bg-amber-50 text-amber-800'
-                  }`}
-                >
-                  {leafDiagnosis.status === 'healthy' ? (
-                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                  ) : (
-                    <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                      leafDiagnosis.status === 'healthy'
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : 'bg-amber-50 text-amber-800'
+                    }`}
+                  >
+                    {leafDiagnosis.status === 'healthy' ? (
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                    ) : (
+                      <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
+                    )}
+                    {leafDiagnosis.status.replace(/_/g, ' ').toUpperCase()}
+                  </span>
+                  {leafDiagnosis.confidenceLevel && (
+                    <span className="rounded-full border border-gray-200 bg-[#f5f6f8] px-2 py-0.5 text-[10px] font-semibold capitalize text-gray-600">
+                      {leafDiagnosis.confidenceLevel} confidence
+                    </span>
                   )}
-                  {leafDiagnosis.status.replace(/_/g, ' ').toUpperCase()}
-                </span>
+                </div>
+
                 {leafDiagnosis.cropId && (
                   <span className="rounded-full bg-[#f5f6f8] px-2.5 py-0.5 text-[10px] font-semibold text-gray-600">
                     {leafDiagnosis.cropId}
@@ -295,6 +377,27 @@ export function DrSpinachPanel() {
               <p className="text-xs font-semibold leading-relaxed text-gray-900">
                 {leafDiagnosis.summary}
               </p>
+
+              {/* Visual Markers Spotted (Explainability) */}
+              {leafDiagnosis.observedMarkers &&
+                leafDiagnosis.observedMarkers.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                      <Eye className="h-3 w-3" />
+                      What Dr. Spinach Spotted
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {leafDiagnosis.observedMarkers.map((marker, idx) => (
+                        <span
+                          key={idx}
+                          className="rounded-lg border border-gray-200 bg-[#f5f6f8] px-2 py-1 text-[11px] text-gray-700"
+                        >
+                          {marker}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
               <div className="space-y-2 rounded-xl bg-[#f5f6f8] p-3 text-xs">
                 <div>
@@ -307,50 +410,102 @@ export function DrSpinachPanel() {
                 </div>
                 <div>
                   <span className="font-semibold text-emerald-700">
-                    Immediate Fix:{' '}
+                    Food-Safe Balcony Fix:{' '}
                   </span>
                   <span className="text-gray-800">
                     {leafDiagnosis.immediateAction}
                   </span>
                 </div>
+                {leafDiagnosis.matchedProtocolTitle && (
+                  <div className="flex items-center gap-1.5 border-t border-gray-200/80 pt-2 text-[10px] font-medium text-gray-500">
+                    <BookOpenCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    <span>
+                      Grounded in RAG Protocol:{' '}
+                      <strong className="text-gray-700">
+                        {leafDiagnosis.matchedProtocolTitle}
+                      </strong>
+                    </span>
+                  </div>
+                )}
               </div>
 
-              <button
-                type="button"
-                onClick={handleSpeak}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-4 py-1.5 text-xs font-bold text-emerald-700 transition hover:bg-emerald-100"
-              >
-                <Volume2 className="h-3.5 w-3.5" />
-                {isSpeaking ? 'Stop Audio' : 'Hear Hinglish Remedy (Bulbul)'}
-              </button>
+              {leafDiagnosis.followUpQuestion && (
+                <div className="flex items-start gap-2 rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-xs text-sky-900">
+                  <HelpCircle className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" />
+                  <div>
+                    <span className="font-bold">Quick Double-Check: </span>
+                    {leafDiagnosis.followUpQuestion}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={handleSpeak}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-4 py-1.5 text-xs font-bold text-emerald-700 transition hover:bg-emerald-100"
+                >
+                  <Volume2 className="h-3.5 w-3.5" />
+                  {isSpeaking ? 'Stop Audio' : 'Hear Remedy (Bulbul)'}
+                </button>
+
+                {leafDiagnosis.followUpDays && (
+                  <span className="text-[11px] font-medium text-gray-400">
+                    Recheck in {leafDiagnosis.followUpDays} days
+                  </span>
+                )}
+              </div>
             </div>
           )}
 
           {diagnosisHistory.length > 0 && (
             <div className="space-y-2">
               <div className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
-                Saved Checkup History
+                Saved Checkup History · Did the fix work?
               </div>
               {diagnosisHistory.map((item) => (
                 <div
                   key={item.id}
                   className="flex items-center justify-between gap-2 rounded-xl border border-gray-200 bg-white px-3.5 py-2.5 text-xs"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div className="truncate font-semibold text-gray-900">
                       {item.crop_id ?? 'Plant'} —{' '}
                       {item.status.replace(/_/g, ' ')}
                     </div>
                     <div className="truncate text-[11px] text-gray-500">
-                      {item.summary}
+                      {item.matched_protocol ?? item.summary}
                     </div>
                   </div>
-                  <span className="shrink-0 text-[10px] text-gray-400">
-                    {new Date(item.created_at).toLocaleDateString('en-IN', {
-                      day: 'numeric',
-                      month: 'short',
-                    })}
-                  </span>
+
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => void handleRateHistory(item.id, true)}
+                      className={`rounded-lg p-1.5 transition ${
+                        item.helpful === true
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : 'text-gray-400 hover:bg-gray-100 hover:text-gray-700'
+                      }`}
+                      aria-label="Fix worked"
+                      title="Fix worked"
+                    >
+                      <ThumbsUp className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleRateHistory(item.id, false)}
+                      className={`rounded-lg p-1.5 transition ${
+                        item.helpful === false
+                          ? 'bg-rose-100 text-rose-700'
+                          : 'text-gray-400 hover:bg-gray-100 hover:text-gray-700'
+                      }`}
+                      aria-label="Fix did not work"
+                      title="Fix did not work"
+                    >
+                      <ThumbsDown className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>

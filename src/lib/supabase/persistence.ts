@@ -40,6 +40,10 @@ export interface PersistedDiagnosisRow {
   probable_cause: string;
   immediate_action: string;
   voice_script: string;
+  confidence?: string | null;
+  matched_protocol?: string | null;
+  observed_markers?: string[] | null;
+  helpful?: boolean | null;
   created_at: string;
 }
 
@@ -104,16 +108,34 @@ export async function insertUserDiagnosis(
     .from('leaf_diagnoses')
     .insert({
       user_id: userId,
-      crop_id: diagnosis.cropId,
+      crop_id: diagnosis.cropId ?? null,
       status: diagnosis.status,
       summary: diagnosis.summary,
       probable_cause: diagnosis.probableCause,
       immediate_action: diagnosis.immediateAction,
       voice_script: diagnosis.voiceScript,
+      confidence: diagnosis.confidenceLevel ?? null,
+      matched_protocol: diagnosis.matchedProtocolTitle ?? null,
+      observed_markers: diagnosis.observedMarkers ?? [],
     })
     .select('*')
     .single();
 
   if (error || !data) return null;
   return data as PersistedDiagnosisRow;
+}
+
+export async function rateUserDiagnosis(
+  diagnosisId: string,
+  helpful: boolean
+): Promise<boolean> {
+  const supabase = getSupabaseBrowserClient();
+  if (!supabase) return false;
+
+  const { error } = await supabase
+    .from('leaf_diagnoses')
+    .update({ helpful })
+    .eq('id', diagnosisId);
+
+  return !error;
 }
