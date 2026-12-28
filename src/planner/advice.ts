@@ -143,18 +143,23 @@ const family = (consume: PlannerHousehold) => ({
   buys: consume.items.map(({ cropName: name }) => name),
 });
 
+/** Two ends that are the same, or that start at zero, read badly as "0 to 90" */
+function span(from: number, to: number, language: LanguagePreference): string {
+  if (language === 'en') return from === to ? `about ${to}` : from === 0 ? `up to about ${to}` : `about ${from} to ${to}`;
+  return from === to ? `लगभग ${to}` : from === 0 ? `ज़्यादा से ज़्यादा ${to}` : `लगभग ${from} से ${to}`;
+}
 /** Written here and not by the model, so the money is always told right */
 function moneyLine({ economics: { setupCostInr: cost }, savingsRange: { monthlyNetInr: [low, high] } }: PlannedFarmlet, language: LanguagePreference): string {
-  const [from, to] = [Math.abs(low), Math.abs(high)].sort((a, b) => a - b);
+  const amount = span(Math.min(Math.abs(low), Math.abs(high)), Math.max(Math.abs(low), Math.abs(high)), language);
   if (language === 'en') {
-    return `Setup is about ${cost} rupees. ${low >= 0 ? `It could save about ${from} to ${to} rupees a month.` : high <= 0 ? `It costs about ${from} to ${to} rupees a month more to run than it saves.`
+    return `Setup is about ${cost} rupees. ${low >= 0 ? `It could save ${amount} rupees a month.` : high <= 0 ? `It costs ${amount} rupees a month more to run than it saves.`
       : `In a good month it could save about ${high} rupees, and in a poor month it could cost about ${-low} rupees more to run than it saves.`}`;
   }
   if (language === 'hi') {
-    return `लगाने का खर्च लगभग ${cost} रुपये है। ${low >= 0 ? `हर महीने लगभग ${from} से ${to} रुपये बच सकते हैं।` : high <= 0 ? `इसे चलाने का खर्च बचत से हर महीने लगभग ${from} से ${to} रुपये ज़्यादा है।`
+    return `लगाने का खर्च लगभग ${cost} रुपये है। ${low >= 0 ? `हर महीने ${amount} रुपये बच सकते हैं।` : high <= 0 ? `इसे चलाने का खर्च बचत से हर महीने ${amount} रुपये ज़्यादा है।`
       : `अच्छे महीने में लगभग ${high} रुपये बच सकते हैं, और कमज़ोर महीने में इसे चलाने का खर्च बचत से लगभग ${-low} रुपये ज़्यादा हो सकता है।`}`;
   }
-  return `Setup लगभग ${cost} रुपये का है। ${low >= 0 ? `हर महीने लगभग ${from} से ${to} रुपये save हो सकते हैं।` : high <= 0 ? `इसे चलाने का खर्च savings से हर महीने लगभग ${from} से ${to} रुपये ज़्यादा है।`
+  return `Setup लगभग ${cost} रुपये का है। ${low >= 0 ? `हर महीने ${amount} रुपये save हो सकते हैं।` : high <= 0 ? `इसे चलाने का खर्च savings से हर महीने ${amount} रुपये ज़्यादा है।`
     : `अच्छे महीने में लगभग ${high} रुपये save हो सकते हैं, और कमज़ोर महीने में इसे चलाने का खर्च savings से लगभग ${-low} रुपये ज़्यादा हो सकता है।`}`;
 }
 /** Also written here, because the model often left it out of a very full plan. "" when most of the harvest is eaten. */

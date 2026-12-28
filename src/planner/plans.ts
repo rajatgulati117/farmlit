@@ -19,7 +19,7 @@ import {
 } from './kits';
 import { buildable, buildCustom, hasRoom, sizeOf, towerTiersFor, wallTiersFor, type CustomUnit } from './custom';
 import { TOWER, WALL } from './rag/hardware';
-import { explainDesign, zoneId, zonesFor, type DesignNotes } from './reasoning';
+import { explainDesign, reasonFor, zoneId, zonesFor, type DesignNotes } from './reasoning';
 import { planSowing } from './sowing';
 import type { DesignConstraints, DesignPriority, FarmletDesign, PlannedFarmlet, PlannerHousehold, TankPlan } from './types';
 
@@ -62,6 +62,8 @@ const MAX_KITS: KitCounts = { crate: 4, tower: 3, rail: 2, bucket: 8 };
 /** `paybackWeeks` when a plan never pays for itself; JSON cannot carry Infinity */
 export const NEVER_PAYS_BACK_WEEKS = 9999;
 
+/** A monthly saving this much bigger makes a plan worth showing beside one with the same equipment */
+const CLEARLY_MORE_INR = 20;
 /**
  * How far the harvest and shop prices may be from our estimates. A judgement,
  * not a measurement: in Virginia Tech's trials (SPES-466) spinach averaged 35%
@@ -808,6 +810,12 @@ export function write(
 
   const tanks = tanksFor(plan, structures);
   const nutrientZones = zonesFor(tanks, placements, structures);
+  const sun = podSun(balcony, kits);
+  const cropReasons = harvest.map(({ cropId, pods, monthlySavingsInr }) => reasonFor({
+    cropId, plants: pods, asked: brief.wanted.includes(cropId), savesInr: monthlySavingsInr, guessed: demand.assumed,
+    hours: planting.crops.flatMap((row, k) => sun[k].filter((_, p) => row[p] === cropId)),
+    neighbours: nutrientZones.find(({ cropIds }) => cropIds.includes(cropId))!.cropIds.filter((id) => id !== cropId),
+  }));
   structures.forEach((structure, k) => { structure.nutrientZoneId = zoneId(tanks[k].feed); });
 
   return {
@@ -816,7 +824,7 @@ export function write(
     reasoningSteps: explainDesign({ space, usableSqFt, demand: demand.grams, spareCrops: brief.spareCrops, structures, plants: placements.length, zones: nutrientZones, notes }),
     tagline: `${describe(kits)}, ${placements.length} plant${placements.length > 1 ? 's' : ''}`,
     primarySystem: systemOf((['rail', 'tower', 'crate', 'bucket'] as const).find((type) => kits.some((kit) => kit.type === type))!),
-    structures, placements, bom, plumbing: plumbingFor(kits, plan.aired), tanks, harvest, sowingPlan,
+    structures, placements, bom, plumbing: plumbingFor(kits, plan.aired), tanks, harvest, sowingPlan, cropReasons,
     space: { plants: placements.length, equipmentSqFt: round(equipmentSqFt, 1), usableSqFt: round(Math.max(equipmentSqFt, usableSqFt), 1), usedPercent },
     surplusPercent,
     savingsRange: { monthlyNetInr: [low, high], annualNetInr: [low * 12, high * 12], paybackWeeks: [paybackOf(high), paybackOf(low)] },
@@ -920,7 +928,8 @@ export function designFarmlet(balcony: BalconyProfile, consume: PlannerHousehold
     const plan = goal === 'most_plants' ? fullest
       : pickBest(goal === 'most_savings' ? saving : goal === 'most_food' ? [...saving, ...within(filled)] : useful, SCORE[goal]);
     if (!plan) continue;
-    const same = chosen.some((other) => describe(other.plan.kits) === describe(plan.kits));
+    // Two walls or towers can read the same and differ a lot in size, so a plan that clearly saves more is kept.
+    const same = chosen.some((other) => describe(other.plan.kits) === describe(plan.kits) && !(goal === 'most_savings' && plan.netInr >= other.plan.netInr + CLEARLY_MORE_INR));
     const outdone = goal === 'most_savings' && chosen.some((other) => other.plan.netInr > plan.netInr);
     if (!same && !outdone) chosen.push({ goal, plan });
   }

@@ -5,7 +5,9 @@ import { CROP_EXTRAS, CROP_LIST, CROPS, isCropId, type CropId } from '@/data/cro
 import { MOCK_BALCONY_PROFILE as balcony, MOCK_HOUSEHOLD_PROFILE as household } from '@/types/fixtures';
 import { recommendPlan } from './advice';
 import { generateCareSchedule } from './care';
+import { compareSavings } from './compare';
 import { designFarmlet, generateFarmletPlans, NEVER_PAYS_BACK_WEEKS } from './plans';
+import { CROP_CARDS } from './rag/crops';
 import { planSowing } from './sowing';
 import type { PlannedFarmlet } from './types';
 
@@ -269,6 +271,30 @@ test('savings come as a range around the middle estimate', () => {
     assert.ok(low <= e.monthlyNetSavingsInr && e.monthlyNetSavingsInr <= high && low < high, `${low} ${e.monthlyNetSavingsInr} ${high}`);
     assert.ok(soonest <= e.paybackWeeks && e.paybackWeeks <= latest);
     assert.ok(low >= -e.monthlyElectricityAndNutrientInr - 10, 'it cannot lose more than it costs to run');
+  }
+});
+
+test('the plan that saves most stands beside the fullest one, or its absence is explained', () => {
+  const big = compareSavings(generateFarmletPlans(open(10, 5), roomy))!;
+  assert.equal(big.fullest.goal, 'most_plants');
+  assert.ok(big.saver && big.saver.economics.monthlyNetSavingsInr > 0 && big.fullest.economics.monthlyNetSavingsInr < 0);
+  assert.match(big.note, /^Most Plants holds \d+ plants and costs about .* Most Savings holds \d+ and could save /);
+  const alone = [big.fullest], good = { ...big.saver, goal: 'most_plants' as const };
+  assert.match(compareSavings(alone)!.note, /^No plan is likely to save money here/);
+  assert.match(compareSavings([good])!.note, /^The fullest plan also saves the most/);
+  assert.equal(compareSavings([{ ...good, goal: 'lowest_cost' }]), null);
+  assert.equal(compareSavings([]), null);
+});
+
+test('every crop in a plan has a reason from the knowledge base', () => {
+  for (const { cropReasons } of generateFarmletPlans(balcony, { ...household, items: [] })) assert.ok(cropReasons.every(({ reason }) => !reason.includes('You buy it')));
+  for (const plan of [...plans, ...generateFarmletPlans(open(12, 5), { ...roomy, wantsToGrow: ['lettuce', 'cherry_tomato'] })]) {
+    assert.deepEqual(plan.cropReasons.map(({ cropId, plants }) => [cropId, plants]), plan.harvest.map(({ cropId, pods }) => [cropId, pods]));
+    for (const { cropId, reason } of plan.cropReasons) {
+      assert.ok(reason.includes(CROP_CARDS.find(({ id }) => id === cropId)!.note), cropId);
+      assert.match(reason, /^(You asked for it|You buy it now|It fills space).* Its plants get about [\d.]+( to [\d.]+)? hours of sun\./);
+if (['lettuce', 'cherry_tomato'].includes(cropId) && !plans.includes(plan)) assert.match(reason, /^You asked for it/);
+    }
   }
 });
 

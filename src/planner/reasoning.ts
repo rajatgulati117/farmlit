@@ -4,7 +4,7 @@ import type { PlantPlacement3D, ReasoningStep } from '@/types/contracts';
 import { round, type Space } from './layout';
 import { CROP_CARDS } from './rag/crops';
 import { MAX_POD_HEIGHT_FT } from './rag/hardware';
-import type { PlannedStructure, PlannedZone, TankPlan } from './types';
+import type { CropReason, PlannedStructure, PlannedZone, TankPlan } from './types';
 
 /** What only the caller knows: who proposed the structures, and what the checks changed */
 export interface DesignNotes {
@@ -41,6 +41,26 @@ export function zonesFor(tanks: TankPlan[], placements: PlantPlacement3D[], stru
   });
 }
 
+const NEED = { full: 6, partial: 4, low: 2.5 };
+
+/** Puts what the knowledge base says about a crop next to what this family wants and this balcony gives. */
+export function reasonFor({ cropId, plants, asked, savesInr, guessed, hours, neighbours }: {
+  cropId: CropId; plants: number; asked: boolean; savesInr: number;
+  /** They have not told us yet what they buy */
+  guessed: boolean;
+  /** Sun at each of its plants */
+  hours: number[];
+  /** Other crops on the same feed */
+  neighbours: string[];
+}): CropReason {
+  const card = CROP_CARDS.find(({ id }) => id === cropId)!;
+  const [least, most] = [round(Math.min(...hours), 1), round(Math.max(...hours), 1)];
+  const why = `${asked ? 'You asked for it' : savesInr > 0 ? (guessed ? 'Many families buy it' : 'You buy it now') : 'It fills space that is left over'}${savesInr > 0 ? `, and it replaces about ₹${savesInr} of shopping a month` : ''}.`;
+  const sun = `Its plants get about ${least === most ? most : `${least} to ${most}`} hours of sun. It grows best with ${NEED[card.sun]}${least < NEED[card.sun] ? `, so ${most < NEED[card.sun] ? 'it' : 'the darker ones'} will grow more slowly` : ''}.`;
+  const place = card.growsIn !== 'bucket' && neighbours.length ? `It uses the same feed as ${listed(neighbours.map(shortName))}.` : '';
+  return { cropId, plants, reason: [why, sun, place, card.note].filter(Boolean).join(' '), ...(card.guide && { source: card.guide.source }) };
+}
+
 export function explainDesign({ space, usableSqFt, demand, spareCrops, structures, plants, zones, notes }: {
   space: Space; usableSqFt: number; demand: Map<CropId, number>; spareCrops: CropId[];
   structures: PlannedStructure[]; plants: number; zones: PlannedZone[]; notes: DesignNotes;
@@ -51,7 +71,6 @@ export function explainDesign({ space, usableSqFt, demand, spareCrops, structure
   const brightest = hours.length ? Math.max(...hours) : balcony.avgDailySunHours;
   // Something overhead takes no floor
   const inTheWay = balcony.obstructions.filter(({ type, heightFt }) => !['railing', 'grill', 'pigeon_net'].includes(type) && !(heightFt && heightFt.from >= MAX_POD_HEIGHT_FT)).map(({ label }) => label.toLowerCase());
-  const NEED = { full: 6, partial: 4, low: 2.5 };
   const growable = CROP_CARDS.filter(({ id, sun }) => spareCrops.includes(id) && brightest >= NEED[sun] / 2);
   const pods = [...demand].filter(([id]) => growable.some((card) => card.id === id))
     .map(([id, grams]) => `${shortName(id)} ${Math.ceil(grams / CROPS[id].yieldGramsPerPodPerMonth)}`);

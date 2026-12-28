@@ -402,3 +402,13 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
 - The spoken explanation now gives the range.
 - **For Antigravity:** show `savingsRange` in place of the single number, for example "₹110 to ₹280 a month", in `PlansPanel`, `RoiTracker`, `LockedStudioHome` and the "Savings Rhythm" card in `CarrotCoachPanel`. Until then the screen shows one number and the voice says a range. When `low` is negative and `high` is not, say "loses up to ₹X or saves up to ₹Y". Show "may not pay back" when `paybackWeeks[1]` is `NEVER_PAYS_BACK_WEEKS`.
 - No contract or route changes.
+
+## [2026-12-28 20:55 IST] Claude Code — Money-Saving Plan Beside the Fullest One, and a Reason for Each Crop
+- **Raj's decision:** show both plans side by side, and give a reason for each crop from the knowledge base. The fullest plan stays first and still fills the space with any crop.
+- **New: `compareSavings(plans)` in `@/planner`** (plain function, safe in the browser) returns `{ fullest, saver?, note }`, or `null` when no plan was made to fill the space. `saver` is missing when the fullest plan already saves the most, or when nothing saves money. `note` says which, in plain words.
+- **New on every plan: `cropReasons`** (`{ cropId, plants, reason, source? }[]`): who asked for the crop, what it replaces, the sun its plants get against what it needs, which crops share its feed, and the growing note from `src/planner/rag/crops.ts`. `source` names the published guide our feed range was compared with. It is not the source of the note.
+- **Fixed:** Most Savings was hidden when its equipment had the same description as the fullest plan's, even when it clearly saved more. It now shows when it saves at least ₹20 a month more.
+- **For Antigravity:**
+  1. Above the plan list, show `fullest` and `saver` as two cards of equal size: plants, setup cost and `savingsRange`. Print `note` below them. When `saver` is missing, show one card and the note.
+  2. Under the chosen plan, add a "Why these crops" list from `plan.cropReasons`.
+- No contract or route changes.

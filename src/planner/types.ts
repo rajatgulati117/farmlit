@@ -86,6 +86,16 @@ export interface SowingBatch {
   gramsPerHarvest: number;
 }
 
+/** Why a crop is in the plan */
+export interface CropReason {
+  cropId: string;
+  plants: number;
+  /** Short sentences for the family */
+  reason: string;
+  /** The published growing guide that lists this crop, where there is one */
+  source?: string;
+}
+
 /** What a family may really save, low first. `economics` holds the middle estimate. */
 export interface SavingsRange {
   monthlyNetInr: [number, number];
@@ -114,6 +124,8 @@ export interface PlannedFarmlet extends FarmletPlan {
   surplusPercent: number;
   /** What to sow in which week, earliest first. The care schedule is built from it. */
   sowingPlan: SowingBatch[];
+  /** One for each crop, in the order of `harvest` */
+  cropReasons: CropReason[];
   /** Show this wherever savings are shown, because yields and prices are estimates */
   savingsRange: SavingsRange;
   /** Why the plan looks the way it does */
