@@ -326,3 +326,19 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
 - **RAG Retrieval Helper (`src/lib/supabase/agronomy.ts`):**
   - Exported `fetchAgronomyKnowledge({ topics?, tags?, limit? }): Promise<AgronomyKbEntry[]>` for Claude Code's new GLM 5.3 generative planner to call directly.
 - **Boundary Respected:** Zero edits to `src/planner/`, `src/lib/sarvam.ts`, `src/data/`, `src/components/three/`, or any UI files (keeping Raj's separate UI/UX chat and Claude Code conflict-free).
+
+## [2026-12-28 18:00 IST] Claude Code — Five-Stage Generative Design Brain (GLM 5.3) and Made-to-Measure Structures
+- **`designFarmlet(balcony, household, ask?)` keeps its signature and stays synchronous.** The plans it returns now contain made-to-measure structures: NFT walls of 1 to 6 tiers with 1 to 3 staggered channels per tier, and towers of 3 to 7 tiers. The demo 8 x 4 ft balcony holds 198 plants with no budget limit (it was 80), and 28 plants at ₹5,000 (it was 26).
+- **New: `designFarmletWithAi(balcony, household, ask?)` in `@/planner/generative` (async, SERVER ONLY).** Same input and output. GLM 5.3 Flash designs `plans[0]`; code then checks every structure and moves, shrinks or removes what breaks a rule, once. If the model is missing, slow, wrong, or designs a worse plan, the answer is exactly what `designFarmlet` gives. `design.ai = { used, model, note }` says which happened. It is not exported from `@/planner`, so that it stays out of the browser.
+- **Electricity costs ₹0** in running cost and payback. `monthlyElectricityAndNutrientInr` keeps its name but holds nutrients and seeds only.
+- **Your contract fields are filled:** `customSpec`, `rotationYDeg`, `nutrientZoneId`, `nutrientZones`, `reasoningSteps`, `modelUsed`, `energyCostIgnored`. Our strong feed is `heavy` in `nutrientZones`. Extra, optional to use: `customSpec.podSpacingFt`, `nutrientZones[].structureIds` and `.plants`, `plan.designedBy` (`'ai' | 'solver'`).
+- **Knowledge base:** `src/planner/rag/` holds crops and hardware facts with their sources. The design call also reads `crop_density` and `indian_climate` from `agronomy_kb`, waits at most 1.5 s, and works without it. Rules in code win over the table.
+- **3D (`src/components/three/`):** the live view, Photo and X-ray draw every tier, channel and pod of a custom wall, and towers of any height, from `customSpec`.
+- **To add a crop:** one row in `src/data/crops.ts`, one in `src/planner/rag/crops.ts`, one in `SPECIES` in `src/components/three/real/plants.ts`. TypeScript reports any that is missing.
+- **For Antigravity, needed before a family sees a GLM design:**
+  1. In `src/app/api/plan/redesign/route.ts`: `import { designFarmletWithAi } from '@/planner/generative'`, use `const design = await designFarmletWithAi(...)` in place of `designFarmlet(...)`, and add `export const maxDuration = 60`.
+  2. Add `POST /api/plan/design` with body `{ balcony, household, constraints? }` returning `{ design: await designFarmletWithAi(balcony, household, constraints) }`. Keep showing the instant `designFarmlet` plans, then replace them when this answers (about 10 s).
+  3. Show `reasoningSteps` (title and summary), `nutrientZones` and `warnings`. The warnings matter: a very full plan can cost more to run than it saves.
+  4. Change "running cost" in `RoiTracker.tsx` to say it covers nutrients and seeds.
+- **Env vars, all optional:** `SARVAM_TOKEN_FACTORY_MODEL` (default `glm5.3-flash`, then `glm5.3`), `SARVAM_TOKEN_FACTORY_URL` (default `https://api.sarvam.ai/v2`), `SARVAM_TOKEN_FACTORY_EFFORT` (default `low`). Uses the existing `SARVAM_API_KEY`.
+- **Our estimates, not measurements:** light on lower tiers (40 to 60% of the top tier, set from one published three-tier trial), yields, prices and care minutes. Designs stop at 600 plants.

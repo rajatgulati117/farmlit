@@ -23,6 +23,27 @@ export const SARVAM_MODELS = {
   document: 'sarvam-vision-v1',
 } as const;
 
+type Effort = 'low' | 'high' | 'max';
+/** Any OpenAI-style address works: with or without /chat/completions at the end */
+const factoryUrl = (): string =>
+  `${(process.env.SARVAM_TOKEN_FACTORY_URL?.trim() || `${BASE_URL}/v2`).replace(/\/+$/, '').replace(/\/chat\/completions$/, '')}/chat/completions`;
+
+/**
+ * GLM 5.3 on Sarvam's Token Factory designs the farm. Tried in order. Set
+ * SARVAM_TOKEN_FACTORY_MODEL to put another model first, and
+ * SARVAM_TOKEN_FACTORY_EFFORT to low, high or max.
+ *
+ * Measured 2026-12-28: Flash on low answers in about 7 s, GLM 5.3 on low in
+ * about 11 s. GLM 5.3 on high took 90 s and spent every token on thinking.
+ */
+export function designerModels(): (ChatOptions & { model: string })[] {
+  const chosen = process.env.SARVAM_TOKEN_FACTORY_MODEL?.trim();
+  const effort = (['low', 'high', 'max'] as const).find((value) => value === process.env.SARVAM_TOKEN_FACTORY_EFFORT?.trim()) ?? 'low';
+  return [...new Set([...(chosen ? [chosen] : []), 'glm5.3-flash', 'glm5.3'])].slice(0, 2).map((model) => ({
+    model, url: factoryUrl(), reasoningEffort: effort, temperature: 0.4, maxTokens: 8000, timeoutMs: 25_000, retries: 0,
+  }));
+}
+
 const TTS_SPEAKERS: Record<LanguagePreference, string> = {
   en: 'simran_en_customer',
   hi: 'ishita_hi_ads',
@@ -71,7 +92,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     let failure: SarvamError;
     let retryAfterMs = 0;
     try {
-      const response = await fetch(BASE_URL + path, {
+      const response = await fetch(path.startsWith('/') ? BASE_URL + path : path, {
         method,
         headers: {
           'api-subscription-key': key,
@@ -115,6 +136,10 @@ export interface ChatOptions {
   maxTokens?: number;
   timeoutMs?: number;
   retries?: number;
+  /** GLM only. Thinking counts towards maxTokens and cannot be turned off. */
+  reasoningEffort?: Effort;
+  /** Full address, when it is not Sarvam's usual one */
+  url?: string;
 }
 
 interface ChatResponse {
@@ -123,11 +148,11 @@ interface ChatResponse {
 
 async function complete(
   messages: ChatMessage[],
-  { model = SARVAM_MODELS.dialogue, temperature = 0.2, maxTokens = 1500, timeoutMs, retries }: ChatOptions,
+  { model = SARVAM_MODELS.dialogue, temperature = 0.2, maxTokens = 1500, timeoutMs, retries, reasoningEffort, url }: ChatOptions,
   extra: Record<string, unknown> = {},
 ): Promise<string> {
-  const response = await request<ChatResponse>('/v2/chat/completions', {
-    json: { model, messages, temperature, max_tokens: maxTokens, ...extra },
+  const response = await request<ChatResponse>(url ?? '/v2/chat/completions', {
+    json: { model, messages, temperature, max_tokens: maxTokens, ...(reasoningEffort && { reasoning_effort: reasoningEffort }), ...extra },
     timeoutMs,
     retries,
   });
