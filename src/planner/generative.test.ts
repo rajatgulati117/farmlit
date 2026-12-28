@@ -109,14 +109,19 @@ test('the model designs the first plan, and its slips are corrected', async () =
 });
 
 test('the model can beat our own planner, and is told prices but not our layout', async () => {
-  const dark = { ...balcony, hasPowerOutletNearby: false };
-  const crate = { ...bucket, system: 'crate' as const, feed: 'medium' as const, crops: ['palak', 'pudina'], why: '' };
-  const calls = fakeModel([designs([bucket, bucket, crate, crate, bucket, bucket, bucket, bucket])]);
-  const { ai, plans } = await designFarmletWithAi(dark, { ...household, monthlyBudgetCapInr: 5000 });
-  assert.ok(ai?.used && ai.gain!.monthlyInr > 0 && ai.gain!.plants >= 0, ai?.note);
-  assert.ok(plans[0].structures.some(({ systemType }) => systemType === 'dutch_bucket'));
+  const grams: Partial<Record<CropId, number>> = { palak: 750, methi: 400, chaulai: 400, sarson: 400 };
+  const greens = Object.keys(grams) as CropId[];
+  const home = { ...free, wantsToGrow: greens, items: greens.map((cropId) => ({ cropId, cropName: cropId, frequency: 'weekly' as const, weeklyGrams: grams[cropId]!, weeklySpendInr: Math.round((grams[cropId]! / 1000) * CROPS[cropId].avgMarketPriceInrPerKg) })) };
+  // The demo balcony's door and AC, on a larger floor
+  const large = {
+    ...balcony, dimensionsFt: { length: 10, width: 5, height: 9 },
+    obstructions: balcony.obstructions.map((o) => ({ ...o, bounds: { ...o.bounds, x: o.type === 'door_swing' ? 0.98 - o.bounds.width * 0.8 : o.bounds.x, width: o.bounds.width * 0.8, depth: o.bounds.depth * 0.8 } })),
+  };
+  const calls = fakeModel([designs([{ ...wall, channelsPerTier: 3, podsPerChannel: 15, crops: ['palak', 'chaulai', 'sarson'], why: '' }])]);
+  const { ai } = await designFarmletWithAi(large, home);
+  assert.ok(ai?.used && Object.values(ai.gain!).some(Boolean), ai?.note);
   const asked = calls[0].body.messages.map(({ content }) => content).join();
-  assert.match(asked, /cherry_tomato: bucket only.*saves \d+ a month/);
+  assert.match(asked, /palak: .*saves \d+ a month/);
   assert.doesNotMatch(asked, /DWC Crate/);
 });
 
@@ -211,4 +216,23 @@ test('three crops in one bucket become three buckets, and a dear wall gets small
   assert.ok(kits[0].pods.length >= 110, `${kits[0].pods.length}`);
   // Six tiers only fit with the smallest gap
   assert.equal(repair([{ ...wall, tierSpacingFt: 1.2 }]).kits[0].spec!.tiers, 6);
+});
+
+test('a wall is priced at its full length, both for the model and against the budget', async () => {
+  const tight = { ...household, monthlyBudgetCapInr: 5000 };
+  // The whole budget goes on one wall, and there is still money for its seeds.
+  const calls = fakeModel([designs([{ ...wall, podsPerChannel: 15, crops: ['palak', 'chaulai', 'pudina'] }])]);
+  const { ai, plans: [plan] } = await designFarmletWithAi(balcony, tight);
+  assert.notEqual(ai?.note, 'The proposed designs did not pass the checks.');
+  assert.ok(plan.economics.setupCostInr <= 5000);
+  const [, pods, price] = calls[0].body.messages[1].content.match(/nft_wall, 6 tiers x 3 channels[^:]*: (\d+) plants, (\d+) rupees/)!;
+  assert.ok(Number(price) > Number(pods) * 100, `${price} rupees for ${pods} plants`);
+});
+
+test('without a socket, crates are turned so that four fit, and a plan says when nothing asked for can grow', () => {
+  const greens = { ...household, monthlyBudgetCapInr: 0, wantsToGrow: ['palak', 'methi'] };
+  assert.ok(designFarmlet({ ...balcony, hasPowerOutletNearby: false }, greens).plans[0].space.plants >= 24);
+  const small = { ...balcony, dimensionsFt: { length: 5, width: 3, height: 9 }, obstructions: [] };
+  const [plan] = designFarmlet(small, { ...greens, experienceLevel: 'beginner' as const }).plans;
+  assert.match(plan.warnings.join(), /does not suit what you asked for/);
 });

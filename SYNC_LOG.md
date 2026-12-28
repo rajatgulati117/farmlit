@@ -356,3 +356,10 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
 - **New warnings on plans:** crops that lack sun, crops that did not fit, how many plants are crops the family never mentioned, and more than 30 minutes of care a day.
 - **GLM request:** names the allowed systems and the crops asked for, builds one bucket per fruit listed, and shrinks a wall to fit the budget. If our planner chose the crops, the plan says so.
 - No contract or route changes.
+
+## [2026-12-28 19:10 IST] Claude Code — Fixes from the 87 Live GLM Designs
+- **Fixed in `src/planner/generative.ts`:** walls were priced as if they had no length, so GLM saw prices that were too low and walls over the budget passed the first check, then were dropped. Money is now kept back for seeds. Replaying the 87 recorded answers, 1 fails the checks, down from 11.
+- **Our own planner finds fuller layouts:** it tries several ways of placing units on balconies up to 60 sq ft, turns crates, and adds a narrow wall beside a wide one. 10 x 5 ft holds up to 382 plants, up from 326. Between plans that are about as full (within 5%, or 2 plants in a small garden), the setup cost now counts, spread over 3 years.
+- **Filling stays as Raj chose:** leftover space takes any crop, with a warning.
+- **New warning** when nothing the family asked for can grow. A plan now says when GLM chose only the structures and our planner chose the crops.
+- Keep `/api/plan/redesign` and `/api/plan/design` off GLM until Raj decides what it should do. No contract or route changes.

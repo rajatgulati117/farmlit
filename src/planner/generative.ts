@@ -16,7 +16,7 @@ import { buildKit, buildTower, kitSizes, needsSocket, type KitType, type PlacedK
 import {
   createSpace, findSpot, nothingPlaced, round, usableFloorSqFt, withUnit, type Placed, type Space,
 } from './layout';
-import { designFarmlet, isLit, isWithinLimits, pack, pickFullest, podRunningCost, priced, readBrief, SCORE, setupCost, write, type Brief, type Candidate } from './plans';
+import { designFarmlet, EQUALLY_FULL, isAboutAsFull, isLit, isWithinLimits, pack, pickFullest, podRunningCost, priced, readBrief, SCORE, SEED_PACKET_INR, setupCost, WORTHWHILE_MONTHS, write, type Brief, type Candidate } from './plans';
 import { cropLine, retrieve } from './rag/retrieve';
 import { TOWER, WALL } from './rag/hardware';
 import type { DesignConstraints, DesignPriority, FarmletDesign, PlannedFarmlet, PlannerHousehold } from './types';
@@ -29,8 +29,6 @@ const MAX_UNITS = 24;
 const NOTES_TIMEOUT_MS = 1500, MAX_REASON_CHARS = 200, MAX_REASONS = 3;
 /** The second model starts when the first fails, or has said nothing for this long. Both stop at the deadline. */
 const SECOND_MODEL_AFTER_MS = 12_000, DEADLINE_MS = 32_000;
-/** "About as many plants" is this share or more, as in our own planner */
-const WORTH_USING = 0.95;
 
 const PLACES = ['railing', 'house_wall', 'left_end', 'right_end'] as const;
 type Place = (typeof PLACES)[number];
@@ -110,16 +108,17 @@ function sizesFor(space: Space, brief: Brief): string[] {
     if (longest < WALL.podsPerChannel[0]) continue;
     for (const tiers of new Set([highest, Math.ceil(highest / 2)])) {
       const { width, depth } = sizeOf(wall(tiers, longest));
-      lines.push(line(`nft_wall, ${tiers} tiers x ${channelsPerTier} channels x ${longest} pods (the longest that fits, ${width} x ${depth} ft)`, buildCustom(wall(tiers, longest), ORIGIN)));
+      lines.push(line(`nft_wall, ${tiers} tiers x ${channelsPerTier} channels x ${longest} pods (the longest that fits, ${width} x ${depth} ft)`, buildCustom(wall(tiers, longest), standing(sizeOf(wall(tiers, longest))))));
     }
   }
   const highestTower = brief.allowed.tower ? towerTiersFor(ceiling) : 0;
-  if (highestTower) for (const tiers of new Set([highestTower, TOWER.tiers[0]])) lines.push(line(`tower, ${tiers} tiers (1.5 x 1.5 ft)`, buildTower(ORIGIN, tiers)));
-  if (brief.allowed.crate) lines.push(line('crate (2 x 1.3 ft)', buildKit('crate', ORIGIN, ceiling)));
-  if (brief.allowed.bucket) lines.push(line('bucket (1 x 1 ft)', buildKit('bucket', ORIGIN, ceiling)));
+  if (highestTower) for (const tiers of new Set([highestTower, TOWER.tiers[0]])) lines.push(line(`tower, ${tiers} tiers (1.5 x 1.5 ft)`, buildTower(standing({ width: TOWER.sizeFt, depth: TOWER.sizeFt }), tiers)));
+  if (brief.allowed.crate) lines.push(line('crate (2 x 1.3 ft)', buildKit('crate', standing(kitSizes('crate', ceiling)[0]), ceiling)));
+  if (brief.allowed.bucket) lines.push(line('bucket (1 x 1 ft)', buildKit('bucket', standing(kitSizes('bucket', ceiling)[0]), ceiling)));
   return lines;
 }
-const ORIGIN: Placed = { x: 0, z: 0, width: 0, depth: 0, turned: false };
+/** A unit has to have its real size before it is priced, because a longer wall needs more channel. */
+const standing = ({ width, depth }: { width: number; depth: number }): Placed => ({ x: 0, z: 0, width, depth, turned: false });
 /** The prompt already gives these as sizes, prices or rules */
 const ALREADY_SAID = new Set(['nft-shape', 'nft-tier-gap', 'tower-shape', 'crate-shape', 'bucket-shape', 'zones']);
 
@@ -152,7 +151,7 @@ function askFor(space: Space, brief: Brief, solver: PlannedFarmlet, notes: strin
         `FACTS:\n${facts.filter(({ id }) => !ALREADY_SAID.has(id)).map(({ text }) => `- ${text}`).join('\n')}`,
         ...(notes.length ? [`BACKGROUND NOTES. Where they differ from the rules and facts above, the rules and facts win:\n${notes.map((line) => `- ${line}`).join('\n')}`] : []),
         brief.priority === 'most_plants'
-          ? `TO BEAT: ${count} plants and ${net} rupees a month. A design wins with clearly more plants, or with at least ${Math.ceil(count * WORTH_USING)} plants and a better monthly result.`
+          ? `TO BEAT: ${count} plants and ${net} rupees a month. A design wins with clearly more plants, or with about as many plants (at least ${Math.ceil(count * EQUALLY_FULL)}) and a better monthly result after 1/${WORTHWHILE_MONTHS} of its setup cost.`
           : `TO BEAT: ${count} plants, ${solver.economics.setupCostInr} rupees to set up and ${net} rupees a month.`,
       ].join('\n\n'),
     },
@@ -259,12 +258,12 @@ export function checkAndRepair(space: Space, brief: Brief, proposals: Proposal[]
     // Fewer tiers do not help a wall that is too long for the floor.
     const tooLarge = new Set<string>();
     for (const [i, { build, ...size }] of options.entries()) {
-      if (!isWithinLimits([...kits, build(ORIGIN)], brief)) { problem ??= 'limits'; continue; }
+      if (!isWithinLimits([...kits, build(standing(size))], brief)) { problem ??= 'limits'; continue; }
       const footprint = `${size.width}x${size.depth}`;
       if (tooLarge.has(footprint)) continue;
       const wish = spotAt(place, size, balcony, Boolean(size.canTurn));
       const near = arrange === 'ends' && type !== 'bucket' ? spotAt(turn % 2 ? 'left_end' : 'right_end', size, balcony, Boolean(size.canTurn)) : wish;
-      const spot = findSpot(space, size, at, { ...(arrange === 'snug' ? { style: 'snug' as const } : { near }), accept: (to) => isLit(balcony, brief, [...kits, build(to)]) });
+      const spot = findSpot(space, size, at, { ...(arrange === 'snug' ? { style: 'snug' as const } : { near }), accept: (to) => isLit(balcony, brief, kits, build(to)) });
       if (!spot) { problem ??= 'space'; tooLarge.add(footprint); continue; }
       const kit = build(spot);
       kits = [...kits, kit]; at = withUnit(at, spot);
@@ -329,35 +328,39 @@ const scoreOf = (goal: DesignPriority, plan: Candidate): number => (goal === 'mo
 /** The same measures as SCORE, read from a finished plan. Higher is better. */
 const MEASURE: Record<DesignPriority, (plan: PlannedFarmlet) => number> = {
   most_plants: ({ space }) => space.plants,
-  most_savings: ({ economics: e }) => e.monthlyNetSavingsInr - e.setupCostInr / 36,
+  most_savings: ({ economics: e }) => e.monthlyNetSavingsInr - e.setupCostInr / WORTHWHILE_MONTHS,
   lowest_cost: ({ economics }) => -economics.setupCostInr,
   least_work: ({ careMinutesPerDay }) => -careMinutesPerDay,
   most_food: ({ harvest }) => harvest.reduce((sum, { usedGrams }) => sum + usedGrams, 0),
 };
 /**
  * Whether the model's plan is at least as good as ours. For the most plants,
- * that means clearly more of them, or about as many and no worse on money:
- * the same rule our own planner uses between its plans.
+ * that means clearly more of them, or about as many and worth no less once the
+ * setup cost is spread out: the same rule our own planner uses between its plans.
  */
 function holdsUp(goal: DesignPriority, plan: PlannedFarmlet, solver: PlannedFarmlet, wanted: CropId[]): boolean {
   const met = ({ harvest }: PlannedFarmlet) => wanted.filter((id) => harvest.some(({ cropId }) => cropId === id)).length;
   // As in our own planner, what the family asked for comes before the number of plants.
   if (met(plan) !== met(solver)) return met(plan) > met(solver);
-  const [mine, ours] = [plan, solver].map(({ economics: e }) => e);
-  const noWorse = mine.monthlyNetSavingsInr > ours.monthlyNetSavingsInr ||
-    (mine.monthlyNetSavingsInr === ours.monthlyNetSavingsInr && mine.setupCostInr <= ours.setupCostInr);
   if (goal === 'most_plants') {
-    return plan.space.plants * WORTH_USING > solver.space.plants || (plan.space.plants >= solver.space.plants * WORTH_USING && noWorse);
+    const [mine, ours] = [plan.space.plants, solver.space.plants];
+    return !isAboutAsFull(ours, mine) || (isAboutAsFull(mine, ours) && MEASURE.most_savings(plan) >= MEASURE.most_savings(solver));
   }
+  const [mine, ours] = [plan, solver].map(({ economics: e }) => e);
   return MEASURE[goal](plan) >= MEASURE[goal](solver) && (goal === 'most_savings' || mine.monthlyNetSavingsInr >= ours.monthlyNetSavingsInr);
 }
 
 /** Checks both proposed designs, finishes them off, and writes up the best. */
 function build(space: Space, brief: Brief, solver: PlannedFarmlet, reply: Reply, model: string): PlannedFarmlet | null {
   const goal = brief.priority;
-  const designs = reply.designs.slice(0, 2).filter((design) => Array.isArray(design?.structures)).flatMap(({ structures }) => (['as_asked', 'snug', 'ends'] as const).map((arrange) => {
-    const checked = checkAndRepair(space, brief, structures, arrange);
-    const { kits, longer } = goal === 'most_plants' ? stretch(space, brief, checked.kits) : { kits: checked.kits, longer: 0 };
+  // Units are sized before their seeds are known. Without money kept back for those, a wall that uses the whole budget is lost.
+  const cropsNamed = (structures: Proposal[]) => new Set(structures.flatMap(({ crops }) => (Array.isArray(crops) ? crops : [])).filter(isCropId)).size;
+  const briefsFor = (structures: Proposal[]) => (brief.budget > 0 ? [brief, { ...brief, budget: Math.max(1, brief.budget - SEED_PACKET_INR * cropsNamed(structures)) }] : [brief]);
+  const attempts = reply.designs.slice(0, 2).filter((design) => Array.isArray(design?.structures)).flatMap(({ structures }) =>
+    briefsFor(structures).flatMap((sizing) => (['as_asked', 'snug', 'ends'] as const).map((arrange) => ({ structures, sizing, arrange }))));
+  const designs = attempts.map(({ structures, sizing, arrange }) => {
+    const checked = checkAndRepair(space, sizing, structures, arrange);
+    const { kits, longer } = goal === 'most_plants' ? stretch(space, sizing, checked.kits) : { kits: checked.kits, longer: 0 };
     // The model may name crops that earn less than others that could stand there, so let the planner choose too.
     const open = kits.map(({ feed: _feed, cropIds: _crops, ...kit }): PlacedKit => kit);
     const choices = [kits, open].flatMap((own) => priced(space.balcony, brief, own)).concat(goal === 'most_plants' ? pack(space, brief, open) : [])
@@ -366,7 +369,7 @@ function build(space: Space, brief: Brief, solver: PlannedFarmlet, reply: Reply,
     const best = goal === 'most_plants' ? pickFullest(choices)
       : choices.reduce<Candidate | undefined>((a, b) => (a && scoreOf(goal, a) >= scoreOf(goal, b) ? a : b), undefined);
     return { ...checked, kits, longer, best, open };
-  })).filter((design) => design.best);
+  }).filter((design) => design.best);
   if (!designs.length) return null;
 
   const winner = goal === 'most_plants' ? pickFullest(designs.map(({ best }) => best!)) : undefined;
@@ -374,14 +377,15 @@ function build(space: Space, brief: Brief, solver: PlannedFarmlet, reply: Reply,
     ?? designs.reduce((a, b) => (scoreOf(goal, a.best!) >= scoreOf(goal, b.best!) ? a : b));
   // Units are only ever dropped from the end, and extra ones added after the model's.
   const kept = Math.min(kits.length, best!.kits.length);
+  const ownCrops = best!.kits[0] === open[0];
   const changes = [
     ...repairs, ...(longer ? [`${longer} NFT ${longer > 1 ? 'walls' : 'wall'} made longer to use the free floor`] : []),
-    ...(best!.kits[0] === open[0] ? ['our planner chose the crops, because its choice saves more or grows more of what you asked for'] : []),
+    ...(ownCrops ? ['our planner chose the crops, because its choice saves more or grows more of what you asked for'] : []),
     ...(kept < kits.length ? ['some units left out to stay within the budget or your time'] : []),
   ];
   const reasons = whys.slice(0, kept).map((why, k) => plainReason(why, kits[k].type, best!.planting.crops[k].filter((id) => id !== null)));
   return write(best!, solver.id, goal, space, brief, undefined, '', {
-    model, repairs: changes, addedPlants: plants(best!.kits.slice(kept)), why: [...new Set(reasons.filter(Boolean))].slice(0, MAX_REASONS).join(' '),
+    model, ownCrops, repairs: changes, addedPlants: plants(best!.kits.slice(kept)), why: [...new Set(reasons.filter(Boolean))].slice(0, MAX_REASONS).join(' '),
   });
 }
 
@@ -414,7 +418,7 @@ export async function designFarmletWithAi(balcony: BalconyProfile, consume: Plan
     setupInr: plan.economics.setupCostInr - solver.economics.setupCostInr,
   };
   const better = [
-    ...(gain.plants ? [`${Math.abs(gain.plants)} ${gain.plants > 0 ? 'more' : 'fewer'} plants`] : []),
+    ...(gain.plants ? [`${Math.abs(gain.plants)} ${gain.plants > 0 ? 'more' : 'fewer'} plant${Math.abs(gain.plants) > 1 ? 's' : ''}`] : []),
     ...(gain.monthlyInr ? [`${inr(gain.monthlyInr)} a month ${gain.monthlyInr > 0 ? 'better' : 'worse'}`] : []),
     ...(gain.setupInr ? [`${inr(gain.setupInr)} ${gain.setupInr > 0 ? 'more' : 'less'} to set up`] : []),
   ];

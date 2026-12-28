@@ -7,7 +7,12 @@ import { MAX_POD_HEIGHT_FT } from './rag/hardware';
 import type { PlannedStructure, PlannedZone, TankPlan } from './types';
 
 /** What only the caller knows: who proposed the structures, and what the checks changed */
-export interface DesignNotes { model?: string; why?: string; repairs?: string[]; addedPlants?: number }
+export interface DesignNotes {
+  model?: string; why?: string;
+  /** True when the model chose the structures and our planner chose what grows in them */
+  ownCrops?: boolean;
+  repairs?: string[]; addedPlants?: number;
+}
 
 const shortName = (id: string): string => (isCropId(id) ? CROPS[id].name.replace(/\s*\(.*\)/, '') : id);
 const listed = (items: string[]): string => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items[0] ?? '');
@@ -69,11 +74,11 @@ export function explainDesign({ space, usableSqFt, demand, spareCrops, structure
     },
     {
       stage: 'structure_synthesis', title: notes.model ? 'Designed structures for this balcony' : 'Fitted structures to this balcony',
-      summary: `${listed(units.length > 6 ? [...units.slice(0, 5), `${units.length - 5} more`] : units)}.${notes.why ? ` ${notes.why}` : ''}${notes.model ? ` Proposed by ${notes.model}.` : ''}`,
+      summary: `${listed(units.length > 6 ? [...units.slice(0, 5), `${units.length - 5} more`] : units)}.${notes.why ? ` ${notes.why}` : ''}${notes.model ? ` ${notes.ownCrops ? `Structures proposed by ${notes.model}, crops chosen by our planner` : `Proposed by ${notes.model}`}.` : ''}`,
     },
     {
       stage: 'fit_validation', title: 'Checked every plant and corrected the design',
-      summary: `${plants} plants fit with doors, AC air and a 2 ft path clear, and each gets the room it needs and at least half of the sun it prefers. ${repairs.length ? `Corrected: ${repairs.join('; ')}.` : 'Nothing had to be corrected.'}${notes.addedPlants ? ` Then we added ${notes.addedPlants} plants in the space left over.` : ''}`,
+      summary: `${plants} plants fit with doors, AC air and a 2 ft path clear, and each gets the room it needs and at least half of the sun it prefers. ${repairs.length ? `Corrected: ${repairs.join('; ')}.` : 'Nothing had to be corrected.'}${notes.addedPlants ? ` Then our planner added ${notes.addedPlants} plant${notes.addedPlants > 1 ? 's' : ''} in the space left over.` : ''}`,
     },
   ];
 }
