@@ -335,9 +335,9 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
 - **Knowledge base:** `src/planner/rag/` holds crops and hardware facts with their sources. The design call also reads `crop_density` and `indian_climate` from `agronomy_kb`, waits at most 1.5 s, and works without it. Rules in code win over the table.
 - **3D (`src/components/three/`):** the live view, Photo and X-ray draw every tier, channel and pod of a custom wall, and towers of any height, from `customSpec`.
 - **To add a crop:** one row in `src/data/crops.ts`, one in `src/planner/rag/crops.ts`, one in `SPECIES` in `src/components/three/real/plants.ts`. TypeScript reports any that is missing.
-- **For Antigravity, needed before a family sees a GLM design:**
-  1. In `src/app/api/plan/redesign/route.ts`: `import { designFarmletWithAi } from '@/planner/generative'`, use `const design = await designFarmletWithAi(...)` in place of `designFarmlet(...)`, and add `export const maxDuration = 60`.
-  2. Add `POST /api/plan/design` with body `{ balcony, household, constraints? }` returning `{ design: await designFarmletWithAi(balcony, household, constraints) }`. Keep showing the instant `designFarmlet` plans, then replace them when this answers (about 10 s).
+- **For Antigravity:**
+  1. *(Withdrawn 2026-12-28 19:40.)* Do not connect `designFarmletWithAi`. Raj decided that GLM explains plans and does not design them. Keep `designFarmlet` in `/api/plan/redesign`.
+  2. *(Withdrawn 2026-12-28 19:40.)* Do not add `/api/plan/design`. Add `/api/plan/ask` instead: see the 19:40 entry.
   3. Show `reasoningSteps` (title and summary), `nutrientZones` and `warnings`. The warnings matter: a very full plan can cost more to run than it saves.
   4. Change "running cost" in `RoiTracker.tsx` to say it covers nutrients and seeds.
 - **Env vars, all optional:** `SARVAM_TOKEN_FACTORY_MODEL` (default `glm5.3-flash`, then `glm5.3`), `SARVAM_TOKEN_FACTORY_URL` (default `https://api.sarvam.ai/v2`), `SARVAM_TOKEN_FACTORY_EFFORT` (default `low`). Uses the existing `SARVAM_API_KEY`.
@@ -349,7 +349,7 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
 - **`ai` now also has `gain: { plants, monthlyInr, setupInr }`** compared with our own planner. All zeros means it only matched. `ai.note` says the same in words.
 - **A GLM plan is used only if** it has clearly more plants, or about as many (95%) and is no worse on money.
 - **Time limit:** GLM 5.3 starts as a spare if Flash fails or is silent for 12 s, and both stop at 32 s. The whole call takes at most about 36 s.
-- **For Antigravity:** the route steps in the 18:00 entry are unchanged (`designFarmletWithAi`, `maxDuration = 60`). Do not wait on it: show the instant plans first.
+- **For Antigravity:** *(changed 2026-12-28 19:40)* do not connect `designFarmletWithAi` to a route. See the 19:40 entry.
 
 ## [2026-12-28 18:40 IST] Claude Code — Brain Tested on 7 Balconies x 6 Families, and What It Fixed
 - **Fixed in `src/planner/`:** fruit the family asked for now gets its buckets before large walls take the floor; lettuce, bok choy and sarson fit in crates (plants moved to 18 cm apart); tall crops can use a wall's open top tier; the `no_saving` status no longer appears on a plan that saves money. Large terraces plan in under 2 s.
@@ -362,4 +362,15 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
 - **Our own planner finds fuller layouts:** it tries several ways of placing units on balconies up to 60 sq ft, turns crates, and adds a narrow wall beside a wide one. 10 x 5 ft holds up to 382 plants, up from 326. Between plans that are about as full (within 5%, or 2 plants in a small garden), the setup cost now counts, spread over 3 years.
 - **Filling stays as Raj chose:** leftover space takes any crop, with a warning.
 - **New warning** when nothing the family asked for can grow. A plan now says when GLM chose only the structures and our planner chose the crops.
-- Keep `/api/plan/redesign` and `/api/plan/design` off GLM until Raj decides what it should do. No contract or route changes.
+- No contract or route changes. Raj has since decided what GLM does: see the 19:40 entry.
+
+## [2026-12-28 19:40 IST] Claude Code — GLM Explains Plans and Answers Questions; It Does Not Design Them
+- **Raj's decision:** our own planner (`designFarmlet`) makes every plan. GLM 5.3 explains them. `designFarmletWithAi` stays in the code but is not connected to any route.
+- **`explainPlans(plans, household)` now uses GLM 5.3 Flash** instead of Sarvam-105B, then GLM 5.3. `/api/plan/advice` needs no code change: both models together stop after 9 s. The setup cost and the monthly result are written by our code, not by GLM.
+- **New: `askAboutPlan(question, plan, household, { others?, before? })` in `@/planner`** (async, SERVER ONLY) returns `{ kind, answer, model? }`.
+- **Every number is checked in code.** An answer with a number that is not in the plan, or that is too long to listen to, is dropped. If both models fail, a fixed summary of the plan is shown.
+- **For Antigravity:**
+  1. Add `POST /api/plan/ask` (Node runtime): body `{ question, plan, household, others?, before? }`, reply `await askAboutPlan(question, plan, household, { others, before })`. Require sign-in and limit questions per user, because each one is a paid call.
+  2. Add a "Ask about this plan" box under the chosen plan. Send the last 3 questions and answers as `before`.
+  3. When `kind` is `change_request`, show an "Ask AI to redesign" button with the same words, which calls `/api/plan/redesign`. The answer alone never changes a plan.
+- **Files:** `src/planner/advice.ts`, `src/planner/advice.test.ts`, `src/planner/types.ts` (`PlanAnswer`). No contract changes.

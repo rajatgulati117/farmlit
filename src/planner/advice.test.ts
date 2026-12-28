@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import { afterEach, test } from 'node:test';
+import { MOCK_BALCONY_PROFILE as balcony, MOCK_HOUSEHOLD_PROFILE as household } from '@/types/fixtures';
+import { askAboutPlan, explainPlans, numbersIn } from './advice';
+import { designFarmlet } from './plans';
+
+const home = { ...household, preferredLanguage: 'en' as const };
+const { plans } = designFarmlet(balcony, { ...home, monthlyBudgetCapInr: 5000 });
+const [losing] = designFarmlet(balcony, { ...home, monthlyBudgetCapInr: 0 }).plans;
+const realFetch = globalThis.fetch, saved = { ...process.env };
+afterEach(() => { globalThis.fetch = realFetch; process.env = { ...saved }; });
+
+function fakeModel(replies: (string | object)[]) {
+  const calls: { model: string; messages: { role: string; content: string }[] }[] = [];
+  process.env.SARVAM_API_KEY = 'test';
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    calls.push(JSON.parse(String(init.body)));
+    const reply = replies[calls.length - 1] ?? '';
+    return Response.json({ choices: [{ message: { content: typeof reply === 'string' ? reply : JSON.stringify(reply) }, finish_reason: 'stop' }] });
+  }) as typeof fetch;
+  return calls;
+}
+const say = (answer: string, kind = 'answered') => ({ kind, answer });
+const parts = (more = {}) => ({ cannotGrow: '', grows: 'Palak grows in a tower.', warning: 'Fix the tower to a wall.', ...more });
+
+test('numbers are read with Indian commas and in Indian scripts', () => {
+  assert.deepEqual(numbersIn('₹1,20,500 and 2.5 kg, १२३ रुपये, ௧௨ plants'), [120500, 2.5, 123, 12]);
+});
+
+test('GLM explains the plan, and our own code tells the money', async () => {
+  const { setupCostInr: cost, monthlyNetSavingsInr: net } = plans[0].economics;
+  let calls = fakeModel([parts()]);
+  assert.equal(await explainPlans(plans, home), `Palak grows in a tower. Setup is about ${cost} rupees. It could save about ${net} rupees a month. Fix the tower to a wall.`);
+  assert.equal(calls[0].model, 'glm5.3-flash');
+  assert.match(calls[0].messages[1].content, /brightest spot gets about [\d.]+ hours of sun/);
+  assert.doesNotMatch(JSON.stringify(calls), /Mummy|caretaker/);
+  // The second model gets one try after an invented number or a long speech, and then the template answers.
+  calls = fakeModel([parts({ grows: 'It holds 98765 plants.' }), parts({ warning: 'very '.repeat(40) })]);
+  assert.match(await explainPlans(plans, home), new RegExp(`I suggest .*${cost} rupees`));
+  assert.deepEqual(calls.map(({ model }) => model), ['glm5.3-flash', 'glm5.3']);
+});
+
+test('a loss and a crop that cannot grow are always told', async () => {
+  const loss = -losing.economics.monthlyNetSavingsInr;
+  assert.ok(loss > 0);
+  fakeModel([parts()]);
+  assert.match(await explainPlans([losing], home), new RegExp(`${loss} rupees a month more to run than it saves`));
+  // GLM is not given the money, so repeating it counts as an invented number.
+  const calls = fakeModel([parts({ warning: `It loses ${loss} rupees a month.` }), parts()]);
+  assert.match(await explainPlans([losing], home), /Fix the tower to a wall\.$/);
+  assert.ok(!numbersIn(calls[0].messages[1].content).includes(loss));
+  assert.match(calls[0].messages[1].content, /more than you buy now/);
+  const wants = { ...home, wantsToGrow: ['strawberry'] };
+  fakeModel([parts(), parts({ cannotGrow: 'Strawberries need more sun.' })]);
+  assert.match(await explainPlans(plans, wants), /^Strawberries need more sun\. Palak/);
+  // Hindi has to come in its own script, because it is read aloud
+  fakeModel([parts(), parts()]);
+  assert.match(await explainPlans([losing], { ...home, preferredLanguage: 'hi' }), new RegExp(`^मेरा सुझाव.*${loss} रुपये ज़्यादा`));
+});
+
+test('questions get an answer, a hand-over to redesign, or an honest no', async () => {
+  const calls = fakeModel([say('I can redraw it for 3000 rupees.', 'change_request')]);
+  const changed = await askAboutPlan('Can you do it for 3000?', plans[0], home, { others: plans, before: [{ question: 'Why palak?', answer: 'You buy it.' }] });
+  assert.equal(changed.kind, 'change_request');
+  assert.deepEqual(calls[0].messages.map(({ role }) => role), ['system', 'user', 'assistant', 'user']);
+  assert.match(calls[0].messages[0].content, /first harvest after \d+ days/);
+  fakeModel([]);
+  const none = await askAboutPlan('Why?', plans[0], home);
+  assert.deepEqual([none.kind, none.model], ['not_known', undefined]);
+  assert.match(none.answer, /cannot answer that right now/);
+});
+
+test('one amount cannot be used for two things, and a plan that saves is offered', async () => {
+  const loss = -losing.economics.monthlyNetSavingsInr;
+  const calls = fakeModel([say(`It costs ${loss} rupees to run, so it loses ${loss} rupees.`), say(`It loses ${loss} rupees a month.`)]);
+  const { answer } = await askAboutPlan('Why does it lose money?', losing, home, { others: plans.map((plan) => ({ ...plan, id: 'other' as typeof plan.id })) });
+  assert.equal(answer, `It loses ${loss} rupees a month.`);
+  assert.match(calls[0].messages[0].content, /"planThatSavesMoney":"[^"]*saves \d+ rupees a month/);
+});

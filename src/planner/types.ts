@@ -123,3 +123,12 @@ export interface FarmPreferences {
 }
 
 export type PlannerHousehold = HouseholdConsumeProfile & FarmPreferences;
+
+/** A reply to a family's question about a plan */
+export interface PlanAnswer {
+  /** `change_request`: they want a different plan, so offer the redesign box with the same words */
+  kind: 'answered' | 'change_request' | 'not_known';
+  answer: string;
+  /** Missing when no model could answer and the plan's own summary is shown instead */
+  model?: string;
+}

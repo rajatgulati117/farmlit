@@ -1,14 +1,27 @@
-/** Sarvam-105B explains the plans in the family's language. The maths stays in plans.ts. */
-import type { HouseholdConsumeProfile } from '@/types/contracts';
-import { chat, SARVAM_MODELS } from '@/lib/sarvam';
+/**
+ * GLM 5.3 explains the plans and answers questions about them, in the family's
+ * language. Our own planner makes the plans: the model gets finished facts, and
+ * an answer with a number that is not among them is never shown.
+ */
+import type { LanguagePreference } from '@/types/contracts';
+import { CROPS, isCropId } from '@/data/crops';
+import { chatJson, designerModels, hasSarvamKey, type ChatMessage, type JsonSchema } from '@/lib/sarvam';
 import { NEVER_PAYS_BACK_WEEKS } from './plans';
-import type { PlannedFarmlet, PlannerHousehold } from './types';
+import { CROP_CARDS } from './rag/crops';
+import type { PlanAnswer, PlannedFarmlet, PlannerHousehold } from './types';
 
-const LANGUAGE = {
+const LANGUAGE: Record<LanguagePreference, string> = {
   en: 'simple Indian English',
   hi: 'simple spoken Hindi in Devanagari',
-  hinglish: 'everyday Hinglish, with Hindi words in Devanagari and English words in Latin script',
+  hinglish: 'everyday Hinglish: Hindi words in Devanagari and English words in Latin script, like "इस plan में palak और pudina हैं"',
 };
+const MAX_QUESTION_CHARS = 500, MAX_ANSWER_CHARS = 900, MAX_TOKENS = 2500;
+/** People listen to these, so longer ones are refused */
+const MAX_SENTENCE_WORDS = 35, MAX_ANSWER_WORDS = 80;
+/** Both models together stay under the ten seconds some servers allow. Flash was measured at 0.4 to 3.3 s. */
+const FIRST_MODEL_MS = 5000, BOTH_MODELS_MS = 9000;
+const HOURS_OF_SUN = { full: 6, partial: 4, low: 2.5 };
+const BEST_AT = { most_plants: 'holds the most plants', most_savings: 'saves the most', lowest_cost: 'costs the least to set up', least_work: 'needs the least work', most_food: 'grows the most food they eat' };
 
 /**
  * The planner has already applied the budget, care time and experience, and puts
@@ -16,32 +29,201 @@ const LANGUAGE = {
  */
 export const recommendPlan = (plans: PlannedFarmlet[]): PlannedFarmlet | undefined => plans[0];
 
-function fallback(plan: PlannedFarmlet, language: HouseholdConsumeProfile['preferredLanguage']): string {
-  const { setupCostInr: cost, monthlyNetSavingsInr: saves } = plan.economics;
-  if (language === 'en') return `I suggest the ${plan.title} plan: ${plan.tagline}. Setup is about ${cost} rupees, and it could save about ${Math.max(0, saves)} rupees a month.`;
-  if (language === 'hi') return `मेरा सुझाव है ${plan.title}। लगाने का खर्च लगभग ${cost} रुपये है, और हर महीने लगभग ${Math.max(0, saves)} रुपये बच सकते हैं।`;
-  return `मेरा suggestion है ${plan.title}। Setup लगभग ${cost} रुपये का है, और हर महीने लगभग ${Math.max(0, saves)} रुपये save हो सकते हैं।`;
+const rupees = (amount: number): string => `${Math.abs(Math.round(amount))} rupees`;
+/** In words, because a model can drop a minus sign */
+const monthly = (net: number): string => (net > 0 ? `saves ${rupees(net)} a month` : net < 0 ? `costs ${rupees(net)} a month more to run than it saves` : 'neither saves nor loses money');
+/** With the Hindi name, so that the model does not make one up */
+const cropName = (id: string): string => (isCropId(id) ? `${CROPS[id].name}, in Hindi ${CROPS[id].hindiName}` : id);
+
+const paysBack = (weeks: number): string => (weeks >= NEVER_PAYS_BACK_WEEKS ? 'The setup cost is never earned back at these estimates.'
+  : `Savings start with the first harvest and add up to the setup cost after about ${weeks} weeks (about ${Math.max(1, Math.round((weeks * 12) / 52))} months).`);
+const summary = ({ title, goal, tagline, economics: e, careMinutesPerDay }: PlannedFarmlet) => ({
+  title, equipment: tagline, whyItIsOffered: BEST_AT[goal], setup: rupees(e.setupCostInr), monthly: monthly(e.monthlyNetSavingsInr), payback: paysBack(e.paybackWeeks), careMinutesPerDay,
+});
+/** The sum as finished sentences. Given as loose amounts, the model once called the loss the running cost. */
+const moneyStory = ({ economics: e }: PlannedFarmlet): string => {
+  const running = rupees(e.monthlyElectricityAndNutrientInr), replaced = rupees(e.monthlyGrossSavingsInr);
+  return `Each month, nutrients and seeds cost ${running} and the harvest replaces ${replaced} of shopping. ${e.monthlyNetSavingsInr >= 0 ? `So the family is ${rupees(e.monthlyNetSavingsInr)} better off each month.` : `So the family is ${rupees(e.monthlyNetSavingsInr)} worse off each month.`} Electricity is counted as free.`;
+};
+
+/** Everything the model may use about one plan */
+function detail(plan: PlannedFarmlet) {
+  const pods = (structureCrops: string[]) => [...new Set(structureCrops)].map((id) => `${cropName(id)} ${structureCrops.filter((other) => other === id).length}`).join(', ');
+  return {
+    ...summary(plan),
+    plants: plan.space.plants, percentOfFreeFloorUsed: plan.space.usedPercent, percentOfHarvestTheyDoNotBuyNow: plan.surplusPercent,
+    money: moneyStory(plan), yearly: monthly(plan.economics.annualNetSavingsInr).replace('a month', 'a year'),
+    // Size, what was kept clear, and the hours of sun
+    balcony: plan.reasoningSteps.find(({ stage }) => stage === 'volume_map')?.summary ?? '',
+    // Buckets and towers repeat, so one line for each kind keeps this short.
+    structures: plan.structures.slice(0, 12).map(({ label, positionFt: p, sizeFt: s }) =>
+      `${label}: ${pods(plan.placements.filter(({ positionFt: q }) => Math.abs(q.x - p.x) <= s.width / 2 + 0.01 && Math.abs(q.z - p.z) <= s.depth / 2 + 0.01).map(({ cropId }) => cropId))}`),
+    harvest: plan.harvest.map(({ cropId, pods: count, monthlyGrams, monthlySavingsInr }) => `${cropName(cropId)}: ${count} plants, ${monthlyGrams} grams a month, saves ${rupees(monthlySavingsInr)} a month`),
+    partsDearestFirst: [...plan.bom].sort((a, b) => b.estimatedCostInr - a.estimatedCostInr).map(({ name, quantity, estimatedCostInr }) => `${name}, ${quantity}: ${rupees(estimatedCostInr)}`),
+    tanks: plan.nutrientZones.map(({ label, ecRange, phRange, cropIds }) => `${label}: EC ${ecRange.join(' to ')}, pH ${phRange.join(' to ')}, for ${cropIds.map(cropName).join(', ')}`),
+    reasons: plan.reasons, warnings: plan.warnings,
+  };
 }
 
-/** A short spoken recommendation. Falls back to a template if Sarvam is unavailable. */
-export async function explainPlans(plans: PlannedFarmlet[], consume: PlannerHousehold): Promise<string> {
-  const pick = recommendPlan(plans);
-  if (!pick) return '';
-  const facts = plans.map(({ title, economics: e, coveragePercent, careMinutesPerDay, warnings, reasons, tagline }) => ({
-    title, equipment: tagline, reasons, setupInr: e.setupCostInr, netSavingInrPerMonth: e.monthlyNetSavingsInr,
-    paybackWeeks: e.paybackWeeks === NEVER_PAYS_BACK_WEEKS ? 'does not pay back' : e.paybackWeeks,
-    coveragePercent, careMinutesPerDay, warnings,
-  }));
-  try {
-    return await chat([
-      {
-        role: 'system',
-        content: `You advise an Indian family on balcony hydroponics. Reply in ${LANGUAGE[consume.preferredLanguage]}, 3 short sentences, to be read aloud. Use only the numbers given, call them estimates, and say why it suits them, and mention the most important warning. No markdown.`,
-      },
-      { role: 'user', content: JSON.stringify({ recommended: pick.title, plans: facts, household: { size: consume.householdSize, experience: consume.experienceLevel, budgetInr: consume.monthlyBudgetCapInr, caretaker: consume.caretaker, minutesPerDay: consume.careMinutesPerDay } }) },
-    ], { model: SARVAM_MODELS.reasoning, maxTokens: 3000, temperature: 0.4 });
-  } catch (error) {
-    console.warn('[planner] using the template explanation:', error);
-    return fallback(pick, consume.preferredLanguage);
+/** The same plan without its money. Our own sentence tells that, and the model repeated whatever it was given. */
+function withoutMoney(plan: PlannedFarmlet) {
+  const { plants, percentOfFreeFloorUsed, percentOfHarvestTheyDoNotBuyNow, careMinutesPerDay, balcony, structures, reasons, warnings } = detail(plan);
+  const isMoney = (line: string) => /₹|cost|pay for itself|budget/i.test(line);
+  return {
+    plants, percentOfFreeFloorUsed, percentOfHarvestTheyDoNotBuyNow, careMinutesPerDay, balcony, structures,
+    reasons: reasons.filter((line) => !isMoney(line)), warnings: warnings.filter((line) => !isMoney(line)),
+  };
+}
+
+const growingFacts = (ids: string[]): string[] => CROP_CARDS.filter(({ id }) => ids.includes(id)).map((card) =>
+  `${card.name}: ${card.growsIn === 'bucket' ? 'grows only in a bucket' : 'grows in walls, towers and crates'}, grows best with ${HOURS_OF_SUN[card.sun]} hours of sun and slowly with ${HOURS_OF_SUN[card.sun] / 2}, ${card.feed} feed, first harvest after ${card.daysToFirstHarvest} days. ${card.note}`);
+
+/** Every number in a text, with Indian commas removed and digits of any Indian script read as 0 to 9 */
+export function numbersIn(text: string): number[] {
+  const latin = text.replace(/\p{Nd}/gu, (digit) => {
+    if (digit <= '9') return digit;
+    // Each script has its ten digits in a row, so count back to its zero.
+    let zero = digit.codePointAt(0)!;
+    while (/\p{Nd}/u.test(String.fromCodePoint(zero - 1)) && digit.codePointAt(0)! - zero < 9) zero--;
+    return String(digit.codePointAt(0)! - zero);
+  });
+  return (latin.replace(/(\d),(?=\d)/g, '$1').match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
+}
+
+const RULES = `Use only the facts given. Never work out or guess a number: every number you write must be in the facts, exactly as written there, in digits. Money, harvest and care time are estimates, so say "about". A plan that costs more to run than it saves loses money: say so plainly and never call it a saving. In Hindi or Hinglish, speak as a woman ("कर सकती हूँ"). Use everyday words, no markdown, no lists. Leave out brackets and units like EC unless they ask. The family will hear it read aloud, so keep it short.`;
+
+const clean = (text: unknown): string => (typeof text === 'string' ? text.replace(/[*_#`]/g, '').replace(/\s+/g, ' ').trim() : '');
+const wordsIn = (text: string): number => text.split(' ').length;
+const object = (properties: Record<string, JsonSchema>): JsonSchema => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
+
+/**
+ * Asks GLM and tries the second model once. `read` turns the reply into the
+ * texts to show, or throws to say what is wrong with it. Null when neither
+ * model gives a usable answer in time.
+ */
+async function askModel<Raw, Told>(messages: ChatMessage[], schema: JsonSchema, facts: string, read: (raw: Raw) => { told: Told; texts: string[] }): Promise<{ told: Told; model: string } | null> {
+  if (!hasSarvamKey()) return null;
+  const allowed = new Set(numbersIn(facts)), stopAt = Date.now() + BOTH_MODELS_MS;
+  for (const { model, ...options } of designerModels()) {
+    try {
+      const raw = await chatJson<Raw>(messages, { name: 'plan_answer', schema }, { ...options, model, temperature: 0.3, maxTokens: MAX_TOKENS, timeoutMs: Math.max(1, Math.min(FIRST_MODEL_MS, stopAt - Date.now())) });
+      const { told, texts } = read(raw);
+      const invented = texts.flatMap(numbersIn).filter((value) => !allowed.has(value));
+      if (invented.length) throw new Error(`it used numbers that are not in the plan: ${invented.join(', ')}`);
+      return { told, model };
+    } catch (error) {
+      console.warn(`[planner] ${model} could not explain the plan:`, error instanceof Error ? error.message : error);
+    }
   }
+  return null;
+}
+
+const family = (consume: PlannerHousehold) => ({
+  people: consume.householdSize, experience: consume.experienceLevel,
+  setupBudget: consume.monthlyBudgetCapInr > 0 ? rupees(consume.monthlyBudgetCapInr) : 'no limit',
+  ...(consume.careMinutesPerDay ? { minutesTheyHaveEachDay: consume.careMinutesPerDay } : {}),
+  askedToGrow: (consume.wantsToGrow ?? []).map(cropName),
+  buys: consume.items.map(({ cropName: name }) => name),
+});
+
+/** Written here and not by the model, so the money is always told right */
+function moneyLine({ economics: { setupCostInr: cost, monthlyNetSavingsInr: net } }: PlannedFarmlet, language: LanguagePreference): string {
+  const amount = Math.abs(net);
+  if (language === 'en') return `Setup is about ${cost} rupees. ${net > 0 ? `It could save about ${amount} rupees a month.` : net < 0 ? `It costs about ${amount} rupees a month more to run than it saves.` : 'It saves about as much as it costs to run.'}`;
+  if (language === 'hi') return `लगाने का खर्च लगभग ${cost} रुपये है। ${net > 0 ? `हर महीने लगभग ${amount} रुपये बच सकते हैं।` : net < 0 ? `इसे चलाने का खर्च बचत से हर महीने लगभग ${amount} रुपये ज़्यादा है।` : 'इसे चलाने का खर्च और बचत लगभग बराबर हैं।'}`;
+  return `Setup लगभग ${cost} रुपये का है। ${net > 0 ? `हर महीने लगभग ${amount} रुपये save हो सकते हैं।` : net < 0 ? `इसे चलाने का खर्च savings से हर महीने लगभग ${amount} रुपये ज़्यादा है।` : 'इसे चलाने का खर्च और savings लगभग बराबर हैं।'}`;
+}
+function template(plan: PlannedFarmlet, language: LanguagePreference): string {
+  const lead = { en: `I suggest the ${plan.title} plan: ${plan.tagline}.`, hi: `मेरा सुझाव है ${plan.title}।`, hinglish: `मेरा suggestion है ${plan.title}।` }[language];
+  return `${lead} ${moneyLine(plan, language)}`;
+}
+const NO_ANSWER: Record<LanguagePreference, string> = {
+  en: 'I cannot answer that right now. Here is the plan in short.',
+  hi: 'मैं अभी इसका जवाब नहीं दे सकती। योजना संक्षेप में यह है।',
+  hinglish: 'मैं अभी इसका answer नहीं दे सकती। Plan short में यह है।',
+};
+
+const EXPLANATION = object({ cannotGrow: { type: 'string' }, grows: { type: 'string' }, warning: { type: 'string' } });
+
+/**
+ * A short spoken recommendation: what cannot grow, what will, the money and one
+ * warning. The money sentence is ours. Falls back to a template when GLM is
+ * unavailable or its reply does not hold up.
+ */
+export async function explainPlans(plans: PlannedFarmlet[], consume: PlannerHousehold): Promise<string> {
+  const pick = recommendPlan(plans), language = consume.preferredLanguage;
+  if (!pick) return '';
+  const missing = (consume.wantsToGrow ?? []).filter((id) => !pick.harvest.some(({ cropId }) => cropId === id));
+  const facts = JSON.stringify({
+    plan: withoutMoney(pick), family: family(consume), askedForButNotGrown: missing.map(cropName), crops: growingFacts(pick.harvest.map(({ cropId }) => cropId)),
+  });
+  const answer = await askModel<Record<'cannotGrow' | 'grows' | 'warning', unknown>, string>([
+    {
+      role: 'system',
+      content: `You explain a plan for a balcony garden that grows in water to an Indian family. Write in ${LANGUAGE[language]}. Fill in three texts of one short sentence each, at most 20 words:
+- cannotGrow: which crops in askedForButNotGrown are left out, and why. The reason is in the warnings. "" if that list is empty.
+- grows: what they will grow and in what, and one reason from the facts why it suits them. If the brightest spot gets fewer hours of sun than these crops grow best with, say instead that they will grow slowly there.
+- warning: the one thing they most need to know before they start, such as fixing a tall rack, weight, daily work or a harvest they cannot eat.
+Do not mention the setup cost, savings, losses or payback. The family is told those separately. ${RULES}`,
+    },
+    { role: 'user', content: facts },
+  ], EXPLANATION, facts, (raw) => {
+    const [cannotGrow, grows, warning] = [missing.length ? clean(raw.cannotGrow) : '', clean(raw.grows), clean(raw.warning)];
+    if (!grows || !warning || (missing.length && !cannotGrow)) throw new Error('it left out a part');
+    const texts = [cannotGrow, grows, warning].filter(Boolean);
+    if (texts.some((text) => wordsIn(text) > MAX_SENTENCE_WORDS)) throw new Error('it was too long to listen to');
+    if (language !== 'en' && !texts.every((text) => /\p{Script=Devanagari}/u.test(text))) throw new Error('it was not in the family\'s script');
+    return { told: [cannotGrow, grows, moneyLine(pick, language), warning].filter(Boolean).join(' '), texts };
+  });
+  return answer?.told ?? template(pick, language);
+}
+
+const KINDS = ['answered', 'change_request', 'not_known'] as const;
+const ANSWER = object({ kind: { type: 'string', enum: KINDS }, answer: { type: 'string' } });
+
+/** Earlier questions in the same chat, oldest first, so that "and why not mint?" makes sense */
+export interface AskedBefore { question: string; answer: string }
+
+/**
+ * Answers a family's question about one plan, in any language. `kind` is
+ * `change_request` when they want a different plan: offer them the redesign
+ * box with the same words. The answer itself never changes a plan.
+ */
+export async function askAboutPlan(question: string, plan: PlannedFarmlet, consume: PlannerHousehold, { others = [], before = [] }: { others?: PlannedFarmlet[]; before?: AskedBefore[] } = {}): Promise<PlanAnswer> {
+  const asked = question.trim().slice(0, MAX_QUESTION_CHARS);
+  const saves = others.find((other) => other.id !== plan.id && other.economics.monthlyNetSavingsInr > 0);
+  const facts = JSON.stringify({
+    plan: detail(plan), otherPlansTheyCanPick: others.filter(({ id }) => id !== plan.id).map(summary), family: family(consume),
+    ...(plan.economics.monthlyNetSavingsInr <= 0 && saves ? { planThatSavesMoney: `${saves.title}, which ${monthly(saves.economics.monthlyNetSavingsInr)}` } : {}),
+    crops: growingFacts([...plan.harvest.map(({ cropId }) => cropId), ...(consume.wantsToGrow ?? [])]),
+  });
+  // Each amount has one meaning, so using one twice in a short answer means it was given two.
+  const amounts = [plan.economics.monthlyElectricityAndNutrientInr, plan.economics.monthlyGrossSavingsInr, Math.abs(plan.economics.monthlyNetSavingsInr)];
+  const earlier = before.slice(-3).flatMap(({ question: q, answer: a }): ChatMessage[] => [
+    { role: 'user', content: String(q).slice(0, MAX_QUESTION_CHARS) }, { role: 'assistant', content: String(a).slice(0, MAX_ANSWER_CHARS) },
+  ]);
+  const reply = asked ? await askModel<{ kind: PlanAnswer['kind']; answer: unknown }, Omit<PlanAnswer, 'model'>>([
+    {
+      role: 'system',
+      content: `You answer an Indian family's questions about the balcony garden planned for them. Reply in the language of the question. If that is unclear, use ${LANGUAGE[consume.preferredLanguage]}. Use at most 3 short sentences, under 50 words in all, and answer the question first. Add nothing they did not ask about. If they ask why the plan loses money and planThatSavesMoney is given, name that plan. ${RULES}
+
+Set kind to:
+- "answered" when the facts answer the question.
+- "change_request" when they want the plan itself to be different, such as cheaper or without a crop. Say you can redraw it, and do not promise what the new plan will be.
+- "not_known" when the facts do not answer it, or it is not about this garden. Say you do not know, and name one thing about the plan you can explain.
+
+FACTS:
+${facts}`,
+    },
+    ...earlier, { role: 'user', content: asked },
+    // Numbers from the question may be repeated: "3000 rupees is not enough because..."
+  ], ANSWER, `${facts} ${asked}`, ({ kind, answer: raw }) => {
+    const answer = clean(raw), numbers = numbersIn(answer);
+    if (!answer) throw new Error('it gave no answer');
+    if (wordsIn(answer) > MAX_ANSWER_WORDS || answer.length > MAX_ANSWER_CHARS) throw new Error('it was too long to listen to');
+    if (amounts.some((amount) => amount > 0 && numbers.filter((value) => value === amount).length > 1)) throw new Error('it used one amount for two things');
+    return { told: { kind: KINDS.find((value) => value === kind) ?? 'answered', answer }, texts: [answer] };
+  }) : null;
+  if (!reply) return { kind: 'not_known', answer: `${NO_ANSWER[consume.preferredLanguage]} ${template(plan, consume.preferredLanguage)}` };
+  return { ...reply.told, model: reply.model };
 }

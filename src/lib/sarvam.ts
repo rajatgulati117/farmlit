@@ -29,7 +29,8 @@ const factoryUrl = (): string =>
   `${(process.env.SARVAM_TOKEN_FACTORY_URL?.trim() || `${BASE_URL}/v2`).replace(/\/+$/, '').replace(/\/chat\/completions$/, '')}/chat/completions`;
 
 /**
- * GLM 5.3 on Sarvam's Token Factory designs the farm. Tried in order. Set
+ * GLM 5.3 on Sarvam's Token Factory explains plans and answers questions about
+ * them (src/planner/advice.ts). Tried in order. Set
  * SARVAM_TOKEN_FACTORY_MODEL to put another model first, and
  * SARVAM_TOKEN_FACTORY_EFFORT to low, high or max.
  *
