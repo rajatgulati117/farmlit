@@ -25,6 +25,11 @@ const ROOM_FT: Record<HydroStructure3D['systemType'], { pitch: number; height: n
   nft: { pitch: 0.7, height: 1.05 },
   dutch_bucket: { pitch: 2.4, height: 9 },
 };
+/** On a made-to-measure wall, the plants fill the gap between its own tiers */
+function roomIn(unit: PlannedUnit | undefined, system: HydroStructure3D['systemType']) {
+  const spec: (HydroStructure3D['customSpec'] & { podSpacingFt?: number }) | undefined = unit?.customSpec;
+  return system === 'nft' && spec ? { pitch: Math.max(0.6, spec.podSpacingFt ?? 0.5), height: spec.tierSpacingFt - 0.25 } : ROOM_FT[system];
+}
 const DETAILS = [1, 0.7, 0.5, 0.35, 0.22];
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -120,7 +125,7 @@ export function buildFarm(balcony: BalconyProfile, plan: FarmletPlan, models: Mo
       const out = new THREE.Vector3(p.x - unit.positionFt.x, 0, p.z - unit.positionFt.z).normalize();
       lean.setFromAxisAngle(new THREE.Vector3(out.z, 0, -out.x), 0.36 + r() * 0.22);
     }
-    const { width, height } = footprint(cropId), room = ROOM_FT[system];
+    const { width, height } = footprint(cropId), room = roomIn(unit, system);
     const fit = THREE.MathUtils.clamp(Math.min((room.pitch * 1.5) / width, room.height / height), 0.5, 1.4) * (0.86 + r() * 0.28);
     const turn = new THREE.Quaternion().setFromAxisAngle(UP, r() * 6.28);
     const base = spot.clone().setY(spot.y + (bucket ? 0.045 : system === 'vertical_tower' ? 0.02 : NET_POT_TOP_FT));

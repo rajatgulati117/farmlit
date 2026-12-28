@@ -344,6 +344,8 @@ function freeSpots(space: Space, request: SpotRequest, at: Arrangement): FreeSpo
 }
 
 export interface SpotOptions {
+  /** Take the free spot closest to this one, whatever the style */
+  near?: Placed;
   /** `sunny` takes the best light; `snug` packs units together to fit more of them */
   style?: 'sunny' | 'snug';
   /** A last check on a position, such as whether it leaves other plants in shade */
@@ -351,11 +353,13 @@ export interface SpotOptions {
 }
 
 /** The best free spot. Sunny spots also prefer the railing side and tight grouping. */
-export function findSpot(space: Space, request: SpotRequest, at: Arrangement, { style = 'sunny', accept }: SpotOptions = {}): Placed | null {
+export function findSpot(space: Space, request: SpotRequest, at: Arrangement, { style = 'sunny', near, accept }: SpotOptions = {}): Placed | null {
   if (request.clearHeightFt > space.balcony.dimensionsFt.height) return null;
   const { spots, contact, spread, blocksPath } = freeSpots(space, request, at);
   const count = Math.max(1, at.placed.length);
-  const scoreOf = (i: number) => (style === 'snug' ? contact[i] * 100 + spots[i].score : spots[i].score - spread[i] / count);
+  const scoreOf = (i: number) => near
+    ? -Math.hypot(spots[i].spot.x - near.x, spots[i].spot.z - near.z) - (spots[i].spot.turned === near.turned ? 0 : 0.5)
+    : (style === 'snug' ? contact[i] * 100 + spots[i].score : spots[i].score - spread[i] / count);
   const works = (i: number) => {
     if (blocksPath[i] || (accept && !accept(spots[i].spot))) return false;
     blocksPath[i] = !leavesWalkway(space, at, spots[i].spot);
@@ -375,6 +379,18 @@ export function findSpot(space: Space, request: SpotRequest, at: Arrangement, { 
   const stride = Math.max(1, Math.ceil(ranked.length / MAX_TRIES));
   for (let i = 1; i < ranked.length; i += i < 20 ? 1 : stride) if (works(ranked[i])) return spots[ranked[i]].spot;
   return null;
+}
+
+export type SpotProblem = 'too_tall' | 'outside' | 'blocked' | 'overlap' | 'path';
+/** What is wrong with standing a unit exactly here, or null when it fits. */
+export function problemAt(space: Space, clearHeightFt: number, at: Arrangement, spot: Placed): SpotProblem | null {
+  const { length, width, height } = space.balcony.dimensionsFt;
+  if (clearHeightFt > height) return 'too_tall';
+  if (spot.x - spot.width / 2 < -EDGE || spot.x + spot.width / 2 > length + EDGE ||
+    spot.z - spot.depth / 2 < -EDGE || spot.z + spot.depth / 2 > width + EDGE) return 'outside';
+  if (space.blocked.some((area) => area.fromFt < clearHeightFt && overlaps(spot, area))) return 'blocked';
+  if (at.placed.some((other) => overlaps(spot, other))) return 'overlap';
+  return leavesWalkway(space, at, spot) ? null : 'path';
 }
 
 /**

@@ -1,9 +1,10 @@
 /**
- * Planner additions to the shared contract, kept here until Antigravity applies
- * them to `contracts.ts` (see SYNC_LOG.md). Purely additive: every
+ * What the planner adds to the shared contract (see SYNC_LOG.md). Purely additive: every
  * PlannedFarmlet is a valid FarmletPlan.
  */
-import type { FarmletPlan, HouseholdConsumeProfile, HydroStructure3D, HydroSystemType } from '@/types/contracts';
+import type {
+  CustomStructureSpec, FarmletPlan, HouseholdConsumeProfile, HydroStructure3D, HydroSystemType, NutrientZone, ReasoningStep,
+} from '@/types/contracts';
 import type { FeedGroup } from '@/data/crops';
 
 export interface Vec3Ft { x: number; y: number; z: number }
@@ -52,9 +53,20 @@ export interface TankPlan {
   cropIds: string[];
 }
 
+/** How a made-to-measure structure is built. Missing on the four standard units. */
+export interface CustomSpec extends Omit<CustomStructureSpec, 'layoutStyle'> {
+  /** Distance between plants along a channel. Half a foot when missing. */
+  podSpacingFt?: number;
+}
+
+/** All the tanks that hold one feed. Crops in different zones must never share water. */
+export interface PlannedZone extends NutrientZone {
+  structureIds: string[];
+  plants: number;
+}
+
 export interface PlannedStructure extends HydroStructure3D {
-  /** 90 when it runs along a side wall. `sizeFt` is already the turned footprint. */
-  rotationYDeg?: 0 | 90;
+  customSpec?: CustomStructureSpec & CustomSpec;
 }
 
 export interface PlannedFarmlet extends FarmletPlan {
@@ -63,6 +75,10 @@ export interface PlannedFarmlet extends FarmletPlan {
   goal: DesignPriority;
   plumbing: PlumbingLayout;
   tanks: TankPlan[];
+  nutrientZones: PlannedZone[];
+  reasoningSteps: ReasoningStep[];
+  /** `ai` when a language model proposed the structures; the checks and numbers are always code */
+  designedBy: 'ai' | 'solver';
   /** Estimated hands-on minutes on a normal day. Our own estimate, not measured. */
   careMinutesPerDay: number;
   /** Things the user should know before choosing, such as low sun or no socket */
@@ -88,7 +104,11 @@ export type DesignStatus =
   /** There is space, but too little sun for anything they want */
   | 'no_light';
 
-export interface FarmletDesign { status: DesignStatus; message: string; plans: PlannedFarmlet[] }
+export interface FarmletDesign {
+  status: DesignStatus; message: string; plans: PlannedFarmlet[];
+  /** Only set by `designFarmletWithAi`: whether the model designed the first plan, and why not if it did not */
+  ai?: { used: boolean; model?: string; note: string };
+}
 
 /** Answers from the live interview. Optional, so any HouseholdConsumeProfile still works. */
 export interface FarmPreferences {

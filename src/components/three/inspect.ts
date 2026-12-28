@@ -2,12 +2,13 @@
 import type { CropSpec, HydroStructure3D, Obstruction } from '@/types/contracts';
 import type { InspectedItem } from '@/store/useFarmletStore';
 
-export function describeStructure({ label, systemType, podCount, reservoirLiters, pumpSpec, sizeFt }: HydroStructure3D): InspectedItem {
+export function describeStructure({ label, systemType, podCount, reservoirLiters, pumpSpec, sizeFt, customSpec }: HydroStructure3D): InspectedItem {
   return {
     kind: 'structure',
     title: label,
     subtitle: `${systemType.replace(/_/g, ' ').toUpperCase()} · ${podCount} pods`,
     stats: [
+      ...(customSpec ? [{ label: 'Layout', value: `${customSpec.tiers} tiers × ${customSpec.channelsPerTier * customSpec.podsPerChannel} plants` }] : []),
       { label: 'Reservoir', value: `${reservoirLiters} L` },
       { label: 'Pump', value: `${pumpSpec.watts}W · ${pumpSpec.gph} GPH` },
       { label: 'Schedule', value: pumpSpec.timerSchedule },

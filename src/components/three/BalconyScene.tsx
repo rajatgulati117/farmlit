@@ -10,6 +10,7 @@ import {
   Environment,
   Line,
   Text,
+  useGLTF,
 } from '@react-three/drei';
 import {
   EffectComposer,
@@ -32,6 +33,7 @@ import { GlbSlot, type ModelSlot } from './ModelLoader';
 import { ViewErrorBoundary } from './ViewErrorBoundary';
 import { describeStructure } from './inspect';
 import { isTouch } from './real/device';
+import { MODEL_URLS, unitParts, type Finish } from './real/equipment-parts';
 import { FilmEffect } from './real/film';
 import {
   cameraDistance,
@@ -379,6 +381,20 @@ function PlumbingXrayOverlay({ plumbing }: { plumbing: PlumbingLayout }) {
   );
 }
 
+/** Made-to-measure units have no model of their own shape, so the X-ray draws the same parts as the real view */
+const XRAY_COLOURS: Record<Finish, string> = {
+  white: '#f1efe7', teal: '#7fa897', lid: '#dedbd0', charcoal: '#55595b', brass: '#d2b074', steel: '#8d9496', rubber: '#3b4043',
+};
+function CustomUnitXray({ structure }: { structure: HydroStructure3D }) {
+  const { scene } = useGLTF(MODEL_URLS.tower);
+  const parts = useMemo(() => unitParts(structure, { tower: scene }), [structure, scene]);
+  return parts.map(({ geometry, finish }, i) => (
+    <mesh key={i} geometry={geometry} dispose={null}>
+      <meshStandardMaterial color={XRAY_COLOURS[finish]} transparent opacity={0.24} depthWrite={false} />
+    </mesh>
+  ));
+}
+
 function HydroStructureMesh({
   structure,
   xrayMode,
@@ -426,12 +442,16 @@ function HydroStructureMesh({
       rotation={[0, turned ? Math.PI / 2 : 0, 0]}
       onClick={handleSelect}
     >
-      <GlbSlot
-        slot={structureSlot}
-        targetSize={targetSize}
-        xrayMode={xrayMode}
-        fallback={null}
-      />
+      {structure.customSpec ? (
+        <Suspense fallback={null}><CustomUnitXray structure={structure} /></Suspense>
+      ) : (
+        <GlbSlot
+          slot={structureSlot}
+          targetSize={targetSize}
+          xrayMode={xrayMode}
+          fallback={null}
+        />
+      )}
     </group>
   );
 }

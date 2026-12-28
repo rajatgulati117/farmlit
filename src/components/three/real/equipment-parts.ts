@@ -8,6 +8,7 @@ import type { HydroStructure3D } from '@/types/contracts';
 import type { PlantPart } from './plants';
 import { surface } from './surfaces';
 import { noise, normalFrom, paint, rng } from './textures';
+import { wallShapes } from './wall';
 
 export type ModelName = 'tower' | 'nft_rack' | 'crate' | 'dutch_bucket';
 export type Models = Record<ModelName, THREE.Object3D>;
@@ -25,7 +26,7 @@ export function once<T>(make: () => T): () => T {
 }
 
 const FT_PER_M = 1 / 0.3048;
-type Finish = 'white' | 'teal' | 'lid' | 'charcoal' | 'brass' | 'steel' | 'rubber';
+export type Finish = 'white' | 'teal' | 'lid' | 'charcoal' | 'brass' | 'steel' | 'rubber';
 const finishes = once((): Record<Finish, THREE.Material> => {
   const plastic = (color: string, roughness: number) =>
     new THREE.MeshPhysicalMaterial({ map: surface('wear-colour'), normalMap: surface('wear-normal'), roughnessMap: surface('wear-roughness'), color, roughness, normalScale: new THREE.Vector2(0.35, 0.35) });
@@ -90,39 +91,56 @@ function trimLength(geometry: THREE.BufferGeometry, limit: number) {
 
 const RAIL_MODEL_FT = 5;
 const TOWER_MODEL_TIERS = 5, TOWER_TIER_FT = 0.75;
-const finished = new Map<string, PlantPart[]>();
+/** The material needs textures, so it is only made when something asks for it. The X-ray view does not. */
+export interface UnitPart extends PlantPart { finish: Finish }
+const part = (geometry: THREE.BufferGeometry, finish: Finish): UnitPart =>
+  ({ geometry: wrapUv(toCreasedNormals(geometry, 0.6), 2, 0.35), finish, get material() { return finishes()[finish]; } });
+const finished = new Map<string, UnitPart[]>();
+/** Taller towers repeat the tiers below: odd tiers face one way, even tiers the other */
+const towerMeshTier = (tier: number): number => (tier <= TOWER_MODEL_TIERS ? tier : TOWER_MODEL_TIERS - (tier - TOWER_MODEL_TIERS) % 2);
 
-function partsOf(model: ModelName, key: string, models: Models, adjust: (g: THREE.BufferGeometry, mesh: string) => THREE.BufferGeometry | null): PlantPart[] {
+function partsOf(model: ModelName, key: string, models: Partial<Models>, adjust: (g: THREE.BufferGeometry, mesh: string) => THREE.BufferGeometry | THREE.BufferGeometry[]): UnitPart[] {
   const known = finished.get(`${model}/${key}`);
   if (known) return known;
-  const parts: PlantPart[] = [];
-  const root = models[model];
+  const parts: UnitPart[] = [];
+  const root = models[model]!;
   root.updateMatrixWorld(true);
   root.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
     const name = o.name || o.parent?.name || '';
     const raw = new THREE.BufferGeometry().setAttribute('position', o.geometry.attributes.position.clone());
     if (o.geometry.index) raw.setIndex(o.geometry.index);
-    const g = adjust(raw.applyMatrix4(o.matrixWorld).scale(FT_PER_M, FT_PER_M, FT_PER_M), name);
-    if (g) parts.push({ geometry: wrapUv(toCreasedNormals(g, 0.6), 2, 0.35), material: finishes()[finishFor(name)] });
+    const adjusted = adjust(raw.applyMatrix4(o.matrixWorld).scale(FT_PER_M, FT_PER_M, FT_PER_M), name);
+    for (const g of [adjusted].flat()) parts.push(part(g, finishFor(name)));
   });
   finished.set(`${model}/${key}`, parts);
   return parts;
 }
 
 /** One unit of the plan, already in its real size */
-export function unitParts(unit: Pick<HydroStructure3D, 'systemType' | 'podCount' | 'sizeFt'>, models: Models): PlantPart[] {
+export function unitParts(unit: Pick<HydroStructure3D, 'systemType' | 'podCount' | 'sizeFt' | 'customSpec' | 'reservoirLiters'>, models: Pick<Models, 'tower'> & Partial<Models>): UnitPart[] {
   const length = Math.max(unit.sizeFt.width, unit.sizeFt.depth);
   switch (unit.systemType) {
     case 'vertical_tower': {
-      // The model has five tiers; a low ceiling gets fewer
-      const spare = TOWER_MODEL_TIERS - Math.round(unit.podCount / 4);
-      return partsOf('tower', String(spare), models, (g, mesh) => {
-        if (Number(/tier_(\d)/.exec(mesh)?.[1] ?? 0) > TOWER_MODEL_TIERS - spare) return null;
-        return mesh === 'shower_cap' ? g.translate(0, -spare * TOWER_TIER_FT, 0) : g;
+      // The model has five tiers. A low ceiling gets fewer, a high one more.
+      const tiers = Math.round(unit.podCount / 4);
+      return partsOf('tower', String(tiers), models, (g, mesh) => {
+        const own = Number(/tier_(\d)/.exec(mesh)?.[1] ?? 0);
+        if (own) {
+          return Array.from({ length: tiers }, (_, i) => i + 1).filter((tier) => towerMeshTier(tier) === own)
+            .map((tier) => g.clone().translate(0, (tier - own) * TOWER_TIER_FT, 0));
+        }
+        return mesh === 'shower_cap' ? g.translate(0, (tiers - TOWER_MODEL_TIERS) * TOWER_TIER_FT, 0) : g;
       });
     }
     case 'nft': {
+      if (unit.customSpec) {
+        const { customSpec, reservoirLiters } = unit, depth = Math.min(unit.sizeFt.width, unit.sizeFt.depth);
+        const key = `wall/${JSON.stringify([customSpec, length, depth, reservoirLiters])}`;
+        const parts = finished.get(key) ?? wallShapes(customSpec, length, depth, reservoirLiters).map(({ geometry, finish }) => part(geometry, finish));
+        finished.set(key, parts);
+        return parts;
+      }
       // A shorter rail loses its outer holes, so the rest still line up with the plants
       const cut = (RAIL_MODEL_FT - length) / 2;
       return partsOf('nft_rack', length.toFixed(1), models, (g, mesh) => {
