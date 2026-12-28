@@ -8,7 +8,8 @@ import { CROPS, isCropId } from '@/data/crops';
 import { chatJson, designerModels, hasSarvamKey, type ChatMessage, type JsonSchema } from '@/lib/sarvam';
 import { NEVER_PAYS_BACK_WEEKS } from './plans';
 import { CROP_CARDS } from './rag/crops';
-import { firstHarvestDay } from './sowing';
+import { rangeOf } from './compare';
+import { firstHarvestDay, planSowing } from './sowing';
 import type { PlanAnswer, PlannedFarmlet, PlannerHousehold } from './types';
 
 const LANGUAGE: Record<LanguagePreference, string> = {
@@ -40,25 +41,33 @@ export const recommendPlan = (plans: PlannedFarmlet[]): PlannedFarmlet | undefin
 
 const rupees = (amount: number): string => `${Math.abs(Math.round(amount))} rupees`;
 /** In words, because a model can drop a minus sign */
-const monthly = (net: number): string => (net > 0 ? `saves ${rupees(net)} a month` : net < 0 ? `costs ${rupees(net)} a month more to run than it saves` : 'neither saves nor loses money');
-/** The range in words, for the model */
-const likely = ({ savingsRange: { monthlyNetInr: [low, high] } }: PlannedFarmlet): string =>
-  `Harvests and prices vary, so the likely result is between these two: a poor month ${monthly(low)}, and a good month ${monthly(high)}.`;
+function outcome([low, high]: [number, number], per = 'month'): string {
+  if (low < 0 && high > 0) return `saves up to ${rupees(high)} in a good ${per}, or costs up to ${rupees(low)} more to run than it saves in a poor ${per}`;
+  const [from, to] = [Math.min(Math.abs(low), Math.abs(high)), Math.max(Math.abs(low), Math.abs(high))];
+  if (!to) return 'neither saves nor loses money';
+  const amount = `${from === to ? `about ${to}` : from ? `about ${from} to ${to}` : `up to about ${to}`} rupees a ${per}`;
+  return high > 0 ? `saves ${amount}` : `costs ${amount} more to run than it saves`;
+}
 /** With the Hindi name, so that the model does not make one up */
 const cropName = (id: string): string => (isCropId(id) ? `${CROPS[id].name}, in Hindi ${CROPS[id].hindiName}` : id);
 
-const paysBack = (weeks: number): string => (weeks >= NEVER_PAYS_BACK_WEEKS ? 'The setup cost is never earned back at these estimates.'
-  : `Savings start with the first harvest and add up to the setup cost after about ${weeks} weeks (about ${Math.max(1, Math.round((weeks * 12) / 52))} months).`);
+const months = (weeks: number): number => Math.max(1, Math.round((weeks * 12) / 52));
+function paysBack([soonest, latest]: [number, number]): string {
+  if (soonest >= NEVER_PAYS_BACK_WEEKS) return 'The setup cost is never earned back at these estimates.';
+  const start = 'Savings start with the first harvest and add up to the setup cost after about';
+  if (latest >= NEVER_PAYS_BACK_WEEKS) return `${start} ${soonest} weeks (about ${months(soonest)} months) at best. If harvests stay poor, the setup cost is never earned back.`;
+  return soonest === latest ? `${start} ${soonest} weeks (about ${months(soonest)} months).` : `${start} ${soonest} to ${latest} weeks (about ${months(soonest)} to ${months(latest)} months).`;
+}
 const summary = (plan: PlannedFarmlet) => {
   const { title, goal, tagline, economics: e, careMinutesPerDay } = plan;
   return {
-  title, equipment: tagline, whyItIsOffered: BEST_AT[goal], setup: rupees(e.setupCostInr), monthly: monthly(e.monthlyNetSavingsInr), likelyRange: likely(plan), payback: paysBack(e.paybackWeeks), careMinutesPerDay,
+  title, equipment: tagline, whyItIsOffered: BEST_AT[goal], setup: rupees(e.setupCostInr), monthly: outcome(rangeOf(plan).monthlyNetInr), payback: paysBack(rangeOf(plan).paybackWeeks), careMinutesPerDay,
   };
 };
 /** The sum as finished sentences. Given as loose amounts, the model once called the loss the running cost. */
-const moneyStory = ({ economics: e }: PlannedFarmlet): string => {
-  const running = rupees(e.monthlyElectricityAndNutrientInr), replaced = rupees(e.monthlyGrossSavingsInr);
-  return `Each month, nutrients and seeds cost ${running} and the harvest replaces ${replaced} of shopping. ${e.monthlyNetSavingsInr >= 0 ? `So the family is ${rupees(e.monthlyNetSavingsInr)} better off each month.` : `So the family is ${rupees(e.monthlyNetSavingsInr)} worse off each month.`} Electricity is counted as free.`;
+const moneyStory = (plan: PlannedFarmlet): string => {
+  const { monthlyElectricityAndNutrientInr: running, monthlyGrossSavingsInr: replaced } = plan.economics;
+  return `Each month, nutrients and seeds cost ${rupees(running)} and a normal harvest replaces ${rupees(replaced)} of shopping. Harvests and prices vary, so all in all this plan ${outcome(rangeOf(plan).monthlyNetInr)}. Electricity is counted as free.`;
 };
 
 /** Everything the model may use about one plan */
@@ -67,14 +76,14 @@ function detail(plan: PlannedFarmlet) {
   return {
     ...summary(plan),
     plants: plan.space.plants, percentOfFreeFloorUsed: plan.space.usedPercent, percentOfHarvestTheyDoNotBuyNow: plan.surplusPercent,
-    money: moneyStory(plan), yearly: monthly(plan.economics.annualNetSavingsInr).replace('a month', 'a year'),
+    money: moneyStory(plan), yearly: outcome(rangeOf(plan).annualNetInr, 'year'),
     // Size, what was kept clear, and the hours of sun
     balcony: plan.reasoningSteps.find(({ stage }) => stage === 'volume_map')?.summary ?? '',
     // Buckets and towers repeat, so one line for each kind keeps this short.
     structures: plan.structures.slice(0, 12).map(({ label, positionFt: p, sizeFt: s }) =>
       `${label}: ${pods(plan.placements.filter(({ positionFt: q }) => Math.abs(q.x - p.x) <= s.width / 2 + 0.01 && Math.abs(q.z - p.z) <= s.depth / 2 + 0.01).map(({ cropId }) => cropId))}`),
     harvest: plan.harvest.map(({ cropId, pods: count, monthlyGrams, monthlySavingsInr }) => `${cropName(cropId)}: ${count} plants, ${monthlyGrams} grams a month, saves ${rupees(monthlySavingsInr)} a month`),
-    sowing: plan.sowingPlan.map(({ cropId, plants, week, firstHarvestDay: day, repeatDays, resowAfterHarvest }) =>
+    sowing: (plan.sowingPlan ?? planSowing(plan)).map(({ cropId, plants, week, firstHarvestDay: day, repeatDays, resowAfterHarvest }) =>
       `Week ${week}: sow ${plants} ${cropName(cropId)}. First harvest in week ${day / 7}, then every ${repeatDays / 7 === 1 ? 'week' : `${repeatDays / 7} weeks`}${resowAfterHarvest ? ', sowing again each time' : ''}`),
     partsDearestFirst: [...plan.bom].sort((a, b) => b.estimatedCostInr - a.estimatedCostInr).map(({ name, quantity, estimatedCostInr }) => `${name}, ${quantity}: ${rupees(estimatedCostInr)}`),
     tanks: plan.nutrientZones.map(({ label, ecRange, phRange, cropIds }) => `${label}: EC ${ecRange.join(' to ')}, pH ${phRange.join(' to ')}, for ${cropIds.map(cropName).join(', ')}`),
@@ -149,7 +158,8 @@ function span(from: number, to: number, language: LanguagePreference): string {
   return from === to ? `लगभग ${to}` : from === 0 ? `ज़्यादा से ज़्यादा ${to}` : `लगभग ${from} से ${to}`;
 }
 /** Written here and not by the model, so the money is always told right */
-function moneyLine({ economics: { setupCostInr: cost }, savingsRange: { monthlyNetInr: [low, high] } }: PlannedFarmlet, language: LanguagePreference): string {
+function moneyLine(plan: PlannedFarmlet, language: LanguagePreference): string {
+  const cost = plan.economics.setupCostInr, [low, high] = rangeOf(plan).monthlyNetInr;
   const amount = span(Math.min(Math.abs(low), Math.abs(high)), Math.max(Math.abs(low), Math.abs(high)), language);
   if (language === 'en') {
     return `Setup is about ${cost} rupees. ${low >= 0 ? `It could save ${amount} rupees a month.` : high <= 0 ? `It costs ${amount} rupees a month more to run than it saves.`
@@ -237,18 +247,18 @@ export async function askAboutPlan(question: string, plan: PlannedFarmlet, consu
   const saves = others.find((other) => other.id !== plan.id && other.economics.monthlyNetSavingsInr > 0);
   const facts = JSON.stringify({
     plan: detail(plan), otherPlansTheyCanPick: others.filter(({ id }) => id !== plan.id).map(summary), family: family(consume),
-    ...(plan.economics.monthlyNetSavingsInr <= 0 && saves ? { planThatSavesMoney: `${saves.title}, which ${monthly(saves.economics.monthlyNetSavingsInr)}` } : {}),
+    ...(plan.economics.monthlyNetSavingsInr <= 0 && saves ? { planThatSavesMoney: `${saves.title}, which ${outcome(rangeOf(saves).monthlyNetInr)}` } : {}),
     crops: growingFacts([...plan.harvest.map(({ cropId }) => cropId), ...(consume.wantsToGrow ?? [])]),
   });
   // Each amount has one meaning, so using one twice in a short answer means it was given two.
-  const amounts = [plan.economics.monthlyElectricityAndNutrientInr, plan.economics.monthlyGrossSavingsInr, Math.abs(plan.economics.monthlyNetSavingsInr)];
+  const amounts = [plan.economics.monthlyElectricityAndNutrientInr, plan.economics.monthlyGrossSavingsInr, ...rangeOf(plan).monthlyNetInr.map(Math.abs)];
   const earlier = before.slice(-3).flatMap(({ question: q, answer: a }): ChatMessage[] => [
     { role: 'user', content: String(q).slice(0, MAX_QUESTION_CHARS) }, { role: 'assistant', content: String(a).slice(0, MAX_ANSWER_CHARS) },
   ]);
   const reply = asked ? await askModel<{ kind: PlanAnswer['kind']; answer: unknown }, Omit<PlanAnswer, 'model'>>([
     {
       role: 'system',
-      content: `You answer an Indian family's questions about the balcony garden planned for them. Reply in the language of the question. If that is unclear, use ${LANGUAGE[consume.preferredLanguage]}. In Hindi or Hinglish, speak as a woman when you say "I" ("मैं बना सकती हूँ"). If you say how much sun there is, give the hours at this balcony's brightest spot. Use at most 3 short sentences, under 50 words in all, and answer the question first. Add nothing they did not ask about. If they ask why the plan loses money and planThatSavesMoney is given, name that plan. ${RULES}
+      content: `You answer an Indian family's questions about the balcony garden planned for them. Reply in the language of the question. If that is unclear, use ${LANGUAGE[consume.preferredLanguage]}. In Hindi or Hinglish, speak as a woman when you say "I" ("मैं बना सकती हूँ"). If you say how much sun there is, give the hours at this balcony's brightest spot. Use at most 3 short sentences, under 50 words in all, and answer the question first. Add nothing they did not ask about. If they ask why the plan loses money and planThatSavesMoney is given, name that plan. What a plan saves or loses is a range: always give both of its numbers. ${RULES}
 
 Set kind to:
 - "answered" when the facts answer the question.

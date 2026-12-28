@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { MOCK_BALCONY_PROFILE as balcony, MOCK_HOUSEHOLD_PROFILE as household } from '@/types/fixtures';
 import { askAboutPlan, explainPlans, numbersIn } from './advice';
+import { compareSavings } from './compare';
 import { designFarmlet } from './plans';
 
 const home = { ...household, preferredLanguage: 'en' as const };
@@ -83,9 +84,24 @@ test('questions get an answer, a hand-over to redesign, or an honest no', async 
 });
 
 test('one amount cannot be used for two things, and a plan that saves is offered', async () => {
-  const loss = -losing.economics.monthlyNetSavingsInr;
-  const calls = fakeModel([say(`It costs ${loss} rupees to run, so it loses ${loss} rupees.`), say(`It loses ${loss} rupees a month.`)]);
-  const { answer } = await askAboutPlan('Why does it lose money?', losing, home, { others: plans.map((plan) => ({ ...plan, id: 'other' as typeof plan.id })) });
-  assert.equal(answer, `It loses ${loss} rupees a month.`);
-  assert.match(calls[0].messages[0].content, /"planThatSavesMoney":"[^"]*saves \d+ rupees a month/);
+  const [most, least] = losing.savingsRange.monthlyNetInr.map(Math.abs), middle = -losing.economics.monthlyNetSavingsInr;
+  const calls = fakeModel([say(`It costs ${least} rupees to run, so it loses ${least} rupees.`), say(`It loses ${least} to ${most} rupees a month.`)]);
+  const others = plans.map((plan) => ({ ...plan, id: 'other' as typeof plan.id }));
+  const { answer } = await askAboutPlan('Why does it lose money?', losing, home, { others });
+  assert.equal(answer, `It loses ${least} to ${most} rupees a month.`);
+  assert.match(calls[0].messages[0].content, /"planThatSavesMoney":"[^"]*saves about \d+ to \d+ rupees a month/);
+  // The single middle figure is not among the facts, so an answer that gives it is refused.
+  fakeModel([say(`It loses ${middle} rupees a month.`), say('It loses money.')]);
+  assert.equal((await askAboutPlan('Why does it lose money?', losing, home, { others })).answer, 'It loses money.');
+});
+
+test('a plan made before the last update, without the newer fields, still gets words', async () => {
+  const { savingsRange, sowingPlan, cropReasons, ...rest } = losing;
+  assert.ok(savingsRange && sowingPlan && cropReasons);
+  const old = rest as typeof losing, loss = -losing.economics.monthlyNetSavingsInr;
+  fakeModel([parts()]);
+  assert.match(await explainPlans([old], home), new RegExp(`costs about ${loss} rupees a month more`));
+  fakeModel([say('It loses money.')]);
+  assert.equal((await askAboutPlan('Why?', old, home, { others: [old] })).answer, 'It loses money.');
+  assert.match(compareSavings([old])!.note, new RegExp(`costs about ₹${loss} a month more`));
 });

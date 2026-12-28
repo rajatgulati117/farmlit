@@ -1,5 +1,11 @@
 /** Sets the fullest plan beside the one that saves the most, and says plainly when there is no such choice. */
-import type { PlannedFarmlet } from './types';
+import type { PlannedFarmlet, SavingsRange } from './types';
+
+/** A page left open while the app is updated still holds plans without a range, so those give their one estimate. */
+export function rangeOf({ savingsRange, economics: e }: PlannedFarmlet): SavingsRange {
+  const both = (value: number): [number, number] => [value, value];
+  return savingsRange ?? { monthlyNetInr: both(e.monthlyNetSavingsInr), annualNetInr: both(e.annualNetSavingsInr), paybackWeeks: both(e.paybackWeeks) };
+}
 
 export interface SavingsComparison {
   fullest: PlannedFarmlet;
@@ -26,7 +32,7 @@ export function compareSavings(plans: PlannedFarmlet[]): SavingsComparison | nul
   if (!fullest) return null;
   const net = (plan: PlannedFarmlet) => plan.economics.monthlyNetSavingsInr;
   const saver = plans.reduce((best, plan) => (net(plan) > net(best) ? plan : best), fullest);
-  const range = (plan: PlannedFarmlet) => result(plan.savingsRange.monthlyNetInr);
+  const range = (plan: PlannedFarmlet) => result(rangeOf(plan).monthlyNetInr);
   if (saver !== fullest && net(saver) > 0) {
     return {
       fullest, saver,

@@ -412,3 +412,9 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
   1. Above the plan list, show `fullest` and `saver` as two cards of equal size: plants, setup cost and `savingsRange`. Print `note` below them. When `saver` is missing, show one card and the note.
   2. Under the chosen plan, add a "Why these crops" list from `plan.cropReasons`.
 - No contract or route changes.
+
+## [2026-12-28 21:10 IST] Claude Code — Answers Give the Savings Range Too
+- `askAboutPlan` now gives monthly and yearly results and payback as ranges, like the explanation. The single middle figure is no longer among its facts, so an answer that states it is refused.
+- `explainPlans`, `askAboutPlan` and `compareSavings` accept plans without `savingsRange` or `sowingPlan`, which a page left open during an update still holds. They then give the one estimate.
+- **For Antigravity:** nothing in the app should read `plan.savingsRange`, `plan.sowingPlan` or `plan.cropReasons` without checking that they exist, for the same reason.
+- No contract or route changes.
