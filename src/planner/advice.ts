@@ -41,14 +41,20 @@ export const recommendPlan = (plans: PlannedFarmlet[]): PlannedFarmlet | undefin
 const rupees = (amount: number): string => `${Math.abs(Math.round(amount))} rupees`;
 /** In words, because a model can drop a minus sign */
 const monthly = (net: number): string => (net > 0 ? `saves ${rupees(net)} a month` : net < 0 ? `costs ${rupees(net)} a month more to run than it saves` : 'neither saves nor loses money');
+/** The range in words, for the model */
+const likely = ({ savingsRange: { monthlyNetInr: [low, high] } }: PlannedFarmlet): string =>
+  `Harvests and prices vary, so the likely result is between these two: a poor month ${monthly(low)}, and a good month ${monthly(high)}.`;
 /** With the Hindi name, so that the model does not make one up */
 const cropName = (id: string): string => (isCropId(id) ? `${CROPS[id].name}, in Hindi ${CROPS[id].hindiName}` : id);
 
 const paysBack = (weeks: number): string => (weeks >= NEVER_PAYS_BACK_WEEKS ? 'The setup cost is never earned back at these estimates.'
   : `Savings start with the first harvest and add up to the setup cost after about ${weeks} weeks (about ${Math.max(1, Math.round((weeks * 12) / 52))} months).`);
-const summary = ({ title, goal, tagline, economics: e, careMinutesPerDay }: PlannedFarmlet) => ({
-  title, equipment: tagline, whyItIsOffered: BEST_AT[goal], setup: rupees(e.setupCostInr), monthly: monthly(e.monthlyNetSavingsInr), payback: paysBack(e.paybackWeeks), careMinutesPerDay,
-});
+const summary = (plan: PlannedFarmlet) => {
+  const { title, goal, tagline, economics: e, careMinutesPerDay } = plan;
+  return {
+  title, equipment: tagline, whyItIsOffered: BEST_AT[goal], setup: rupees(e.setupCostInr), monthly: monthly(e.monthlyNetSavingsInr), likelyRange: likely(plan), payback: paysBack(e.paybackWeeks), careMinutesPerDay,
+  };
+};
 /** The sum as finished sentences. Given as loose amounts, the model once called the loss the running cost. */
 const moneyStory = ({ economics: e }: PlannedFarmlet): string => {
   const running = rupees(e.monthlyElectricityAndNutrientInr), replaced = rupees(e.monthlyGrossSavingsInr);
@@ -138,11 +144,18 @@ const family = (consume: PlannerHousehold) => ({
 });
 
 /** Written here and not by the model, so the money is always told right */
-function moneyLine({ economics: { setupCostInr: cost, monthlyNetSavingsInr: net } }: PlannedFarmlet, language: LanguagePreference): string {
-  const amount = Math.abs(net);
-  if (language === 'en') return `Setup is about ${cost} rupees. ${net > 0 ? `It could save about ${amount} rupees a month.` : net < 0 ? `It costs about ${amount} rupees a month more to run than it saves.` : 'It saves about as much as it costs to run.'}`;
-  if (language === 'hi') return `लगाने का खर्च लगभग ${cost} रुपये है। ${net > 0 ? `हर महीने लगभग ${amount} रुपये बच सकते हैं।` : net < 0 ? `इसे चलाने का खर्च बचत से हर महीने लगभग ${amount} रुपये ज़्यादा है।` : 'इसे चलाने का खर्च और बचत लगभग बराबर हैं।'}`;
-  return `Setup लगभग ${cost} रुपये का है। ${net > 0 ? `हर महीने लगभग ${amount} रुपये save हो सकते हैं।` : net < 0 ? `इसे चलाने का खर्च savings से हर महीने लगभग ${amount} रुपये ज़्यादा है।` : 'इसे चलाने का खर्च और savings लगभग बराबर हैं।'}`;
+function moneyLine({ economics: { setupCostInr: cost }, savingsRange: { monthlyNetInr: [low, high] } }: PlannedFarmlet, language: LanguagePreference): string {
+  const [from, to] = [Math.abs(low), Math.abs(high)].sort((a, b) => a - b);
+  if (language === 'en') {
+    return `Setup is about ${cost} rupees. ${low >= 0 ? `It could save about ${from} to ${to} rupees a month.` : high <= 0 ? `It costs about ${from} to ${to} rupees a month more to run than it saves.`
+      : `In a good month it could save about ${high} rupees, and in a poor month it could cost about ${-low} rupees more to run than it saves.`}`;
+  }
+  if (language === 'hi') {
+    return `लगाने का खर्च लगभग ${cost} रुपये है। ${low >= 0 ? `हर महीने लगभग ${from} से ${to} रुपये बच सकते हैं।` : high <= 0 ? `इसे चलाने का खर्च बचत से हर महीने लगभग ${from} से ${to} रुपये ज़्यादा है।`
+      : `अच्छे महीने में लगभग ${high} रुपये बच सकते हैं, और कमज़ोर महीने में इसे चलाने का खर्च बचत से लगभग ${-low} रुपये ज़्यादा हो सकता है।`}`;
+  }
+  return `Setup लगभग ${cost} रुपये का है। ${low >= 0 ? `हर महीने लगभग ${from} से ${to} रुपये save हो सकते हैं।` : high <= 0 ? `इसे चलाने का खर्च savings से हर महीने लगभग ${from} से ${to} रुपये ज़्यादा है।`
+    : `अच्छे महीने में लगभग ${high} रुपये save हो सकते हैं, और कमज़ोर महीने में इसे चलाने का खर्च savings से लगभग ${-low} रुपये ज़्यादा हो सकता है।`}`;
 }
 /** Also written here, because the model often left it out of a very full plan. "" when most of the harvest is eaten. */
 function surplusLine({ surplusPercent }: PlannedFarmlet, language: LanguagePreference): string {

@@ -394,3 +394,11 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
   2. The "What to Expect (Weeks 1–8)" cards are fixed text that does not match the plan. Build them from `plan.sowingPlan`: sowing weeks, first harvest week (`firstHarvestDay / 7`) and the crops. Use `schedule.totalWeeks` for the title.
   3. The 3D view shows every slot full, which is true only after the last batch is moved in. A line such as "Shown fully planted, from week N" is enough.
 - No contract or route changes.
+
+## [2026-12-28 20:35 IST] Claude Code — Savings Shown as a Range
+- **Raj's decision:** show savings as a range. Season and city are left out.
+- **New on every plan: `savingsRange`** `{ monthlyNetInr: [low, high], annualNetInr: [low, high], paybackWeeks: [soonest, latest] }`. `economics` is unchanged and holds the middle estimate.
+- **How it is worked out:** the harvest may be 30% lower or higher than our estimate, and shop prices 10%. These two shares are our judgement, not measurements. Food beyond what the family buys still counts as nothing, so very full plans have a narrow range.
+- The spoken explanation now gives the range.
+- **For Antigravity:** show `savingsRange` in place of the single number, for example "₹110 to ₹280 a month", in `PlansPanel`, `RoiTracker`, `LockedStudioHome` and the "Savings Rhythm" card in `CarrotCoachPanel`. Until then the screen shows one number and the voice says a range. When `low` is negative and `high` is not, say "loses up to ₹X or saves up to ₹Y". Show "may not pay back" when `paybackWeeks[1]` is `NEVER_PAYS_BACK_WEEKS`.
+- No contract or route changes.

@@ -28,9 +28,9 @@ test('numbers are read with Indian commas and in Indian scripts', () => {
 });
 
 test('GLM explains the plan, and our own code tells the money', async () => {
-  const { setupCostInr: cost, monthlyNetSavingsInr: net } = plans[0].economics;
+  const { economics: { setupCostInr: cost }, savingsRange: { monthlyNetInr: [low, high] } } = plans[0];
   let calls = fakeModel([parts()]);
-  assert.equal(await explainPlans(plans, home), `Palak grows in a tower. Setup is about ${cost} rupees. It could save about ${net} rupees a month. Fix the tower to a wall.`);
+  assert.equal(await explainPlans(plans, home), `Palak grows in a tower. Setup is about ${cost} rupees. It could save about ${low} to ${high} rupees a month. Fix the tower to a wall.`);
   assert.equal(calls[0].model, 'glm5.3-flash');
   assert.match(calls[0].messages[1].content, /brightest spot gets about [\d.]+ hours of sun/);
   assert.doesNotMatch(JSON.stringify(calls), /Mummy|caretaker/);
@@ -41,15 +41,19 @@ test('GLM explains the plan, and our own code tells the money', async () => {
 });
 
 test('a loss and a crop that cannot grow are always told', async () => {
-  const loss = -losing.economics.monthlyNetSavingsInr;
-  assert.ok(loss > 0);
+  const loss = -losing.economics.monthlyNetSavingsInr, [worst, best] = losing.savingsRange.monthlyNetInr.map(Math.abs);
+  assert.ok(loss > 0 && best < worst);
   fakeModel([parts()]);
-  assert.match(await explainPlans([losing], home), new RegExp(`${loss} rupees a month more to run than it saves`));
+  assert.match(await explainPlans([losing], home), new RegExp(`about ${best} to ${worst} rupees a month more to run than it saves`));
   // GLM is not given the money, so repeating it counts as an invented number.
   const calls = fakeModel([parts({ warning: `It loses ${loss} rupees a month.` }), parts()]);
   assert.match(await explainPlans([losing], home), new RegExp(`${losing.surplusPercent}% of the harvest is more than you buy now, so plan to share or sell it\\. Fix the tower to a wall\\.$`));
   assert.ok(!numbersIn(calls[0].messages[1].content).includes(loss));
   assert.match(calls[0].messages[1].content, /more than you buy now/);
+  // When only a good month saves money, both ends are told.
+  const mixed = { ...losing, savingsRange: { ...losing.savingsRange, monthlyNetInr: [-40, 110] as [number, number] } };
+  fakeModel([parts()]);
+  assert.match(await explainPlans([mixed], home), /good month it could save about 110 rupees, and in a poor month it could cost about 40 rupees more/);
   const wants = { ...home, wantsToGrow: ['strawberry'] };
   fakeModel([parts(), parts({ cannotGrow: 'Strawberries need more sun.' })]);
   assert.match(await explainPlans(plans, wants), /^Strawberries need more sun\. Palak/);
@@ -63,7 +67,7 @@ test('a loss and a crop that cannot grow are always told', async () => {
   assert.doesNotMatch(JSON.stringify(english[0].messages), /\p{Script=Devanagari}/u);
   // Hindi has to come in its own script, because it is read aloud
   fakeModel([parts(), parts()]);
-  assert.match(await explainPlans([losing], { ...home, preferredLanguage: 'hi' }), new RegExp(`^मेरा सुझाव.*${loss} रुपये ज़्यादा`));
+  assert.match(await explainPlans([losing], { ...home, preferredLanguage: 'hi' }), new RegExp(`^मेरा सुझाव.*${best} से ${worst} रुपये ज़्यादा`));
 });
 
 test('questions get an answer, a hand-over to redesign, or an honest no', async () => {

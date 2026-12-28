@@ -86,6 +86,14 @@ export interface SowingBatch {
   gramsPerHarvest: number;
 }
 
+/** What a family may really save, low first. `economics` holds the middle estimate. */
+export interface SavingsRange {
+  monthlyNetInr: [number, number];
+  annualNetInr: [number, number];
+  /** Soonest first; NEVER_PAYS_BACK_WEEKS when that end of the range loses money */
+  paybackWeeks: [number, number];
+}
+
 export interface PlannedFarmlet extends FarmletPlan {
   structures: PlannedStructure[];
   /** What this plan is the best at. `id` is only a stable slot name. */
@@ -106,6 +114,8 @@ export interface PlannedFarmlet extends FarmletPlan {
   surplusPercent: number;
   /** What to sow in which week, earliest first. The care schedule is built from it. */
   sowingPlan: SowingBatch[];
+  /** Show this wherever savings are shown, because yields and prices are estimates */
+  savingsRange: SavingsRange;
   /** Why the plan looks the way it does */
   reasons: string[];
   /** Estimated monthly harvest per crop, and how much of it replaces shopping */

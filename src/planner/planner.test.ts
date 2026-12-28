@@ -263,6 +263,15 @@ test('sowing is spread over weeks without changing how much is grown', () => {
   assert.deepEqual(lettuce(2).map(({ week, firstHarvestDay }) => [week, firstHarvestDay]), [[1, 42], [4, 63]]);
 });
 
+test('savings come as a range around the middle estimate', () => {
+  for (const plan of [...plans, ...generateFarmletPlans(balcony, roomy), ...generateFarmletPlans(open(12, 5), eats(3))]) {
+    const { economics: e, savingsRange: { monthlyNetInr: [low, high], paybackWeeks: [soonest, latest] } } = plan;
+    assert.ok(low <= e.monthlyNetSavingsInr && e.monthlyNetSavingsInr <= high && low < high, `${low} ${e.monthlyNetSavingsInr} ${high}`);
+    assert.ok(soonest <= e.paybackWeeks && e.paybackWeeks <= latest);
+    assert.ok(low >= -e.monthlyElectricityAndNutrientInr - 10, 'it cannot lose more than it costs to run');
+  }
+});
+
 test('crops they do not want are never planted', () => {
   const crops = new Set(plans.flatMap((plan) => plan.placements.map(({ cropId }) => cropId)));
   const [refused] = crops;

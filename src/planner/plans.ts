@@ -62,6 +62,13 @@ const MAX_KITS: KitCounts = { crate: 4, tower: 3, rail: 2, bucket: 8 };
 /** `paybackWeeks` when a plan never pays for itself; JSON cannot carry Infinity */
 export const NEVER_PAYS_BACK_WEEKS = 9999;
 
+/**
+ * How far the harvest and shop prices may be from our estimates. A judgement,
+ * not a measurement: in Virginia Tech's trials (SPES-466) spinach averaged 35%
+ * more with extra light, and differed about fourfold between types of system.
+ */
+const HARVEST_MAY_VARY = 0.3, PRICES_MAY_VARY = 0.1;
+
 const inr = (amount: number): string => `₹${Math.round(amount).toLocaleString('en-IN')}`;
 const isFruiting = (id: CropId): boolean => CROPS[id].category === 'fruiting';
 const shortName = (id: string): string => CROPS[id as CropId].name.replace(/\s*\(.*\)/, '');
@@ -772,9 +779,15 @@ export function write(
   });
   const firstHarvestWeeks = shares.reduce((sum, { saves, days }) => sum + saves * days, 0) / Math.max(1, shares.reduce((sum, { saves }) => sum + saves, 0)) / 7;
   const sowingWeeks = Math.max(...sowingPlan.map(({ week }) => week));
-  const paybackWeeks = netInr > 0
-    ? Math.min(NEVER_PAYS_BACK_WEEKS, Math.ceil(firstHarvestWeeks + setupInr / (netInr / WEEKS_PER_MONTH)))
-    : NEVER_PAYS_BACK_WEEKS;
+  const paybackOf = (monthlyInr: number) => (monthlyInr > 0
+    ? Math.min(NEVER_PAYS_BACK_WEEKS, Math.ceil(firstHarvestWeeks + setupInr / (monthlyInr / WEEKS_PER_MONTH)))
+    : NEVER_PAYS_BACK_WEEKS);
+  const paybackWeeks = paybackOf(netInr);
+  // A bigger harvest saves nothing more once a crop covers what they buy, so a very full plan has a narrow range.
+  const netWhen = (harvestShare: number, priceShare: number) => [...planting.grown].reduce((sum, [crop, { grams }]) =>
+    sum + (Math.min(grams * harvestShare, demand.grams.get(crop) ?? 0) / 1000) * (demand.pricePerKg.get(crop) ?? 0) * priceShare, 0) - runningInr;
+  const low = Math.floor(netWhen(1 - HARVEST_MAY_VARY, 1 - PRICES_MAY_VARY) / 10) * 10;
+  const high = Math.ceil(netWhen(1 + HARVEST_MAY_VARY, 1 + PRICES_MAY_VARY) / 10) * 10;
   const spend = [...demand.grams].reduce((sum, [crop, grams]) => sum + (grams / 1000) * demand.pricePerKg.get(crop)!, 0);
   const gross = netInr + runningInr;
 
@@ -806,6 +819,7 @@ export function write(
     structures, placements, bom, plumbing: plumbingFor(kits, plan.aired), tanks, harvest, sowingPlan,
     space: { plants: placements.length, equipmentSqFt: round(equipmentSqFt, 1), usableSqFt: round(Math.max(equipmentSqFt, usableSqFt), 1), usedPercent },
     surplusPercent,
+    savingsRange: { monthlyNetInr: [low, high], annualNetInr: [low * 12, high * 12], paybackWeeks: [paybackOf(high), paybackOf(low)] },
     careMinutesPerDay: plan.careMinutes,
     economics: {
       setupCostInr: setupInr, monthlyElectricityAndNutrientInr: runningInr, monthlyGrossSavingsInr: gross,
