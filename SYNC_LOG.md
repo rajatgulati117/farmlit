@@ -374,3 +374,9 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
   2. Add a "Ask about this plan" box under the chosen plan. Send the last 3 questions and answers as `before`.
   3. When `kind` is `change_request`, show an "Ask AI to redesign" button with the same words, which calls `/api/plan/redesign`. The answer alone never changes a plan.
 - **Files:** `src/planner/advice.ts`, `src/planner/advice.test.ts`, `src/planner/types.ts` (`PlanAnswer`). No contract changes.
+
+## [2026-12-28 19:50 IST] Claude Code — Clearer Hindi in Plan Explanations
+- Explanations speak to the family as "आप" and never as "मैं" or "हम". Answers to questions still use a woman's voice.
+- English explanations are written from English facts and examples only, and one with any other script in it is refused.
+- When 30% or more of the harvest is more than the family buys, our own code says so in the explanation.
+- Files: `src/planner/advice.ts`, `src/planner/advice.test.ts`. No contract or route changes.

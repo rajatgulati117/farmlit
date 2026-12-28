@@ -47,12 +47,20 @@ test('a loss and a crop that cannot grow are always told', async () => {
   assert.match(await explainPlans([losing], home), new RegExp(`${loss} rupees a month more to run than it saves`));
   // GLM is not given the money, so repeating it counts as an invented number.
   const calls = fakeModel([parts({ warning: `It loses ${loss} rupees a month.` }), parts()]);
-  assert.match(await explainPlans([losing], home), /Fix the tower to a wall\.$/);
+  assert.match(await explainPlans([losing], home), new RegExp(`${losing.surplusPercent}% of the harvest is more than you buy now, so plan to share or sell it\\. Fix the tower to a wall\\.$`));
   assert.ok(!numbersIn(calls[0].messages[1].content).includes(loss));
   assert.match(calls[0].messages[1].content, /more than you buy now/);
   const wants = { ...home, wantsToGrow: ['strawberry'] };
   fakeModel([parts(), parts({ cannotGrow: 'Strawberries need more sun.' })]);
   assert.match(await explainPlans(plans, wants), /^Strawberries need more sun\. Palak/);
+  const hindi = { cannotGrow: '', grows: 'आप टावर में पालक उगाएँगे।', warning: 'टावर को दीवार से कसवाएँ।' };
+  fakeModel([{ ...hindi, grows: 'हम पालक उगा सकती हूँ।' }, hindi]);
+  assert.match(await explainPlans([losing], { ...home, preferredLanguage: 'hi' }), /^आप टावर में पालक उगाएँगे।.*कसवाएँ।$/);
+  // English stays English: the model is given no Hindi, and a reply with a Hindi sentence is refused.
+  const english = fakeModel([parts({ grows: hindi.grows }), parts()]);
+  assert.match(await explainPlans([losing], home), /^Palak grows in a tower\./);
+  assert.equal(english.length, 2);
+  assert.doesNotMatch(JSON.stringify(english[0].messages), /\p{Script=Devanagari}/u);
   // Hindi has to come in its own script, because it is read aloud
   fakeModel([parts(), parts()]);
   assert.match(await explainPlans([losing], { ...home, preferredLanguage: 'hi' }), new RegExp(`^मेरा सुझाव.*${loss} रुपये ज़्यादा`));

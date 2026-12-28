@@ -15,9 +15,17 @@ const LANGUAGE: Record<LanguagePreference, string> = {
   hi: 'simple spoken Hindi in Devanagari',
   hinglish: 'everyday Hinglish: Hindi words in Devanagari and English words in Latin script, like "इस plan में palak और pudina हैं"',
 };
+/** Examples in the reply's own language only: given Hindi ones, the model once began an English explanation in Hindi */
+const SPEAK_TO_THEM: Record<LanguagePreference, string> = {
+  en: 'Write every word in English, in Latin letters.',
+  hi: 'Say "आप पालक उगाएँगे", and for what cannot grow "टमाटर यहाँ नहीं उग सकते".',
+  hinglish: 'Say "आप palak उगाएँगे", and for what cannot grow "tomato यहाँ नहीं उग सकते".',
+};
 const MAX_QUESTION_CHARS = 500, MAX_ANSWER_CHARS = 900, MAX_TOKENS = 2500;
 /** People listen to these, so longer ones are refused */
 const MAX_SENTENCE_WORDS = 35, MAX_ANSWER_WORDS = 80;
+/** From this share on, the surplus is said out loud */
+const MUCH_SURPLUS_PERCENT = 30;
 /** Both models together stay under the ten seconds some servers allow. Flash was measured at 0.4 to 3.3 s. */
 const FIRST_MODEL_MS = 5000, BOTH_MODELS_MS = 9000;
 const HOURS_OF_SUN = { full: 6, partial: 4, low: 2.5 };
@@ -76,7 +84,7 @@ function withoutMoney(plan: PlannedFarmlet) {
 }
 
 const growingFacts = (ids: string[]): string[] => CROP_CARDS.filter(({ id }) => ids.includes(id)).map((card) =>
-  `${card.name}: ${card.growsIn === 'bucket' ? 'grows only in a bucket' : 'grows in walls, towers and crates'}, grows best with ${HOURS_OF_SUN[card.sun]} hours of sun and slowly with ${HOURS_OF_SUN[card.sun] / 2}, ${card.feed} feed, first harvest after ${card.daysToFirstHarvest} days. ${card.note}`);
+  `${card.name}: ${card.growsIn === 'bucket' ? 'grows only in a bucket' : 'grows in walls, towers and crates'}, grows best with ${HOURS_OF_SUN[card.sun]} hours of sun, and slowly with less, down to ${HOURS_OF_SUN[card.sun] / 2}, ${card.feed} feed, first harvest after ${card.daysToFirstHarvest} days. ${card.note}`);
 
 /** Every number in a text, with Indian commas removed and digits of any Indian script read as 0 to 9 */
 export function numbersIn(text: string): number[] {
@@ -90,7 +98,7 @@ export function numbersIn(text: string): number[] {
   return (latin.replace(/(\d),(?=\d)/g, '$1').match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
 }
 
-const RULES = `Use only the facts given. Never work out or guess a number: every number you write must be in the facts, exactly as written there, in digits. Money, harvest and care time are estimates, so say "about". A plan that costs more to run than it saves loses money: say so plainly and never call it a saving. In Hindi or Hinglish, speak as a woman ("कर सकती हूँ"). Use everyday words, no markdown, no lists. Leave out brackets and units like EC unless they ask. The family will hear it read aloud, so keep it short.`;
+const RULES = `Use only the facts given. Never work out or guess a number: every number you write must be in the facts, exactly as written there, in digits. Money, harvest and care time are estimates, so say "about". A plan that costs more to run than it saves loses money: say so plainly and never call it a saving. Use everyday words, no markdown, no lists. Leave out brackets and units like EC unless they ask. The family will hear it read aloud, so keep it short.`;
 
 const clean = (text: unknown): string => (typeof text === 'string' ? text.replace(/[*_#`]/g, '').replace(/\s+/g, ' ').trim() : '');
 const wordsIn = (text: string): number => text.split(' ').length;
@@ -133,9 +141,18 @@ function moneyLine({ economics: { setupCostInr: cost, monthlyNetSavingsInr: net 
   if (language === 'hi') return `लगाने का खर्च लगभग ${cost} रुपये है। ${net > 0 ? `हर महीने लगभग ${amount} रुपये बच सकते हैं।` : net < 0 ? `इसे चलाने का खर्च बचत से हर महीने लगभग ${amount} रुपये ज़्यादा है।` : 'इसे चलाने का खर्च और बचत लगभग बराबर हैं।'}`;
   return `Setup लगभग ${cost} रुपये का है। ${net > 0 ? `हर महीने लगभग ${amount} रुपये save हो सकते हैं।` : net < 0 ? `इसे चलाने का खर्च savings से हर महीने लगभग ${amount} रुपये ज़्यादा है।` : 'इसे चलाने का खर्च और savings लगभग बराबर हैं।'}`;
 }
+/** Also written here, because the model often left it out of a very full plan. "" when most of the harvest is eaten. */
+function surplusLine({ surplusPercent }: PlannedFarmlet, language: LanguagePreference): string {
+  if (surplusPercent < MUCH_SURPLUS_PERCENT) return '';
+  return {
+    en: `About ${surplusPercent}% of the harvest is more than you buy now, so plan to share or sell it.`,
+    hi: `फसल का लगभग ${surplusPercent}% हिस्सा आपकी अभी की ख़रीद से ज़्यादा है, इसलिए उसे बाँटने या बेचने की सोचें।`,
+    hinglish: `Harvest का लगभग ${surplusPercent}% हिस्सा आपकी अभी की shopping से ज़्यादा है, इसलिए उसे बाँटने या बेचने की सोचें।`,
+  }[language];
+}
 function template(plan: PlannedFarmlet, language: LanguagePreference): string {
   const lead = { en: `I suggest the ${plan.title} plan: ${plan.tagline}.`, hi: `मेरा सुझाव है ${plan.title}।`, hinglish: `मेरा suggestion है ${plan.title}।` }[language];
-  return `${lead} ${moneyLine(plan, language)}`;
+  return [lead, moneyLine(plan, language), surplusLine(plan, language)].filter(Boolean).join(' ');
 }
 const NO_ANSWER: Record<LanguagePreference, string> = {
   en: 'I cannot answer that right now. Here is the plan in short.',
@@ -154,17 +171,20 @@ export async function explainPlans(plans: PlannedFarmlet[], consume: PlannerHous
   const pick = recommendPlan(plans), language = consume.preferredLanguage;
   if (!pick) return '';
   const missing = (consume.wantsToGrow ?? []).filter((id) => !pick.harvest.some(({ cropId }) => cropId === id));
-  const facts = JSON.stringify({
+  const allFacts = JSON.stringify({
     plan: withoutMoney(pick), family: family(consume), askedForButNotGrown: missing.map(cropName), crops: growingFacts(pick.harvest.map(({ cropId }) => cropId)),
   });
+  const facts = language === 'en' ? allFacts.replace(/, in Hindi [\p{Script=Devanagari}\s]+/gu, '') : allFacts;
   const answer = await askModel<Record<'cannotGrow' | 'grows' | 'warning', unknown>, string>([
     {
       role: 'system',
       content: `You explain a plan for a balcony garden that grows in water to an Indian family. Write in ${LANGUAGE[language]}. Fill in three texts of one short sentence each, at most 20 words:
 - cannotGrow: which crops in askedForButNotGrown are left out, and why. The reason is in the warnings. "" if that list is empty.
 - grows: what they will grow and in what, and one reason from the facts why it suits them. If the brightest spot gets fewer hours of sun than these crops grow best with, say instead that they will grow slowly there.
-- warning: the one thing they most need to know before they start, such as fixing a tall rack, weight, daily work or a harvest they cannot eat.
-Do not mention the setup cost, savings, losses or payback. The family is told those separately. ${RULES}`,
+- warning: the one thing they most need to know before they start, such as fixing a tall rack, weight or daily work.
+Speak to the family as "you", never as "I" or "we". ${SPEAK_TO_THEM[language]} Use complete sentences.
+If you say how much sun there is, give the hours at this balcony's brightest spot.
+Do not mention how much of the harvest is surplus, the setup cost, savings, losses or payback. The family is told those separately. ${RULES}`,
     },
     { role: 'user', content: facts },
   ], EXPLANATION, facts, (raw) => {
@@ -173,7 +193,9 @@ Do not mention the setup cost, savings, losses or payback. The family is told th
     const texts = [cannotGrow, grows, warning].filter(Boolean);
     if (texts.some((text) => wordsIn(text) > MAX_SENTENCE_WORDS)) throw new Error('it was too long to listen to');
     if (language !== 'en' && !texts.every((text) => /\p{Script=Devanagari}/u.test(text))) throw new Error('it was not in the family\'s script');
-    return { told: [cannotGrow, grows, moneyLine(pick, language), warning].filter(Boolean).join(' '), texts };
+    if (language === 'en' && texts.some((text) => /(?!\p{Script=Latin})\p{L}/u.test(text))) throw new Error('it was not in English');
+    if (texts.some((text) => /हूँ|हूं/.test(text))) throw new Error('it spoke as "I", and the family does the growing');
+    return { told: [cannotGrow, grows, moneyLine(pick, language), surplusLine(pick, language), warning].filter(Boolean).join(' '), texts };
   });
   return answer?.told ?? template(pick, language);
 }
@@ -205,7 +227,7 @@ export async function askAboutPlan(question: string, plan: PlannedFarmlet, consu
   const reply = asked ? await askModel<{ kind: PlanAnswer['kind']; answer: unknown }, Omit<PlanAnswer, 'model'>>([
     {
       role: 'system',
-      content: `You answer an Indian family's questions about the balcony garden planned for them. Reply in the language of the question. If that is unclear, use ${LANGUAGE[consume.preferredLanguage]}. Use at most 3 short sentences, under 50 words in all, and answer the question first. Add nothing they did not ask about. If they ask why the plan loses money and planThatSavesMoney is given, name that plan. ${RULES}
+      content: `You answer an Indian family's questions about the balcony garden planned for them. Reply in the language of the question. If that is unclear, use ${LANGUAGE[consume.preferredLanguage]}. In Hindi or Hinglish, speak as a woman when you say "I" ("मैं बना सकती हूँ"). If you say how much sun there is, give the hours at this balcony's brightest spot. Use at most 3 short sentences, under 50 words in all, and answer the question first. Add nothing they did not ask about. If they ask why the plan loses money and planThatSavesMoney is given, name that plan. ${RULES}
 
 Set kind to:
 - "answered" when the facts answer the question.
