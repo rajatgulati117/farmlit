@@ -19,7 +19,6 @@ import { LockedStudioHome } from '@/components/studio/LockedStudioHome';
 import { SceneHUD } from '@/components/three/SceneHUD';
 import { PhotoView } from '@/components/three/PhotoView';
 import { PlansPanel } from '@/components/dashboard/PlansPanel';
-import { RoiTracker } from '@/components/dashboard/RoiTracker';
 import { CarrotCoachPanel } from '@/components/coach/CarrotCoachPanel';
 import { DrSpinachPanel } from '@/components/coach/DrSpinachPanel';
 import { VoiceInterviewModal } from '@/components/intake/VoiceInterviewModal';
@@ -257,10 +256,7 @@ export default function HomePage() {
                 {studioPhase === 'plans' ? (
                   <PlansPanel />
                 ) : (
-                  <div className="space-y-6">
-                    <LockedStudioHome />
-                    <RoiTracker />
-                  </div>
+                  <LockedStudioHome />
                 )}
               </aside>
             </div>

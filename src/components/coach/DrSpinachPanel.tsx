@@ -11,6 +11,7 @@ import {
   Eye,
   HelpCircle,
   Loader2,
+  Search,
   ThumbsDown,
   ThumbsUp,
   Volume2,
@@ -150,6 +151,7 @@ export function DrSpinachPanel() {
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filterCat, setFilterCat] = useState<SignCategory>('All');
+  const [searchQuery, setSearchQuery] = useState('');
   const [expandedSignId, setExpandedSignId] = useState<string>('sign-yellow');
 
   const activePlan =
@@ -223,10 +225,17 @@ export function DrSpinachPanel() {
     );
   };
 
-  const visibleSigns =
-    filterCat === 'All'
-      ? SYMPTOM_SIGNS
-      : SYMPTOM_SIGNS.filter((s) => s.category === filterCat);
+  const visibleSigns = SYMPTOM_SIGNS.filter((s) => {
+    const matchesCat = filterCat === 'All' || s.category === filterCat;
+    const q = searchQuery.trim().toLowerCase();
+    const matchesQuery =
+      !q ||
+      s.title.toLowerCase().includes(q) ||
+      s.short.toLowerCase().includes(q) ||
+      s.whatToCheck.toLowerCase().includes(q) ||
+      s.quickFix.toLowerCase().includes(q);
+    return matchesCat && matchesQuery;
+  });
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-4 space-y-4">
@@ -288,7 +297,18 @@ export function DrSpinachPanel() {
             <div className="text-[11px] font-semibold text-gray-600">
               Where on the plant are the affected leaves?
             </div>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search yellow leaves, bugs, brown tips..."
+              className="h-10 w-full rounded-xl border border-gray-200 bg-white pl-8 pr-3 text-xs text-gray-900 placeholder:text-gray-400 focus:border-emerald-500 focus:outline-none"
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
               {LOCATION_CLUES.map((clue) => (
                 <button
                   key={clue.id}
@@ -386,7 +406,18 @@ export function DrSpinachPanel() {
                       <Eye className="h-3 w-3" />
                       What Dr. Spinach Spotted
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search yellow leaves, bugs, brown tips..."
+              className="h-10 w-full rounded-xl border border-gray-200 bg-white pl-8 pr-3 text-xs text-gray-900 placeholder:text-gray-400 focus:border-emerald-500 focus:outline-none"
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
                       {leafDiagnosis.observedMarkers.map((marker, idx) => (
                         <span
                           key={idx}
@@ -521,6 +552,17 @@ export function DrSpinachPanel() {
               Spot early plant signals in 10 seconds before they hurt your
               harvest.
             </p>
+          </div>
+
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search yellow leaves, bugs, brown tips..."
+              className="h-10 w-full rounded-xl border border-gray-200 bg-white pl-8 pr-3 text-xs text-gray-900 placeholder:text-gray-400 focus:border-emerald-500 focus:outline-none"
+            />
           </div>
 
           <div className="flex flex-wrap gap-1.5">

@@ -2,18 +2,35 @@
 
 import React, { useState } from 'react';
 import {
+  ArrowLeft,
   ArrowRight,
+  BookOpen,
   Camera,
   CheckCircle2,
+  Droplets,
+  Hammer,
+  IndianRupee,
   Loader2,
   Lock,
   Mail,
   Mic,
   Receipt,
   Sparkles,
+  Sprout,
+  Sun,
 } from 'lucide-react';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
-import { useFarmletStore } from '@/store/useFarmletStore';
+import { useFarmletStore, type StudioPhase } from '@/store/useFarmletStore';
+
+const ONBOARDING_STEPS: {
+  step: 1 | 2 | 3;
+  phase: StudioPhase;
+  shortLabel: string;
+}[] = [
+  { step: 1, phase: 'voice', shortLabel: '1. Voice' },
+  { step: 2, phase: 'bill', shortLabel: '2. Bill' },
+  { step: 3, phase: 'balcony', shortLabel: '3. Balcony' },
+];
 
 export function StudioColdStart() {
   const {
@@ -76,95 +93,125 @@ export function StudioColdStart() {
     }
   };
 
-  // Phase 1: Welcome Screen (zero CAD shown upfront!)
+  // Phase 1: Welcome Screen — Hero Photo + Frosted Callout Pills + 2×2 Visual Journey Bento
   if (studioPhase === 'welcome') {
+    const journeyCards = [
+      {
+        num: '1',
+        title: 'What you eat',
+        sub: 'Voice (12 langs) or bill',
+        icon: Mic,
+        iconBg: 'bg-emerald-50 text-emerald-600 ring-emerald-200/70',
+      },
+      {
+        num: '2',
+        title: 'Your balcony',
+        sub: '1–3 quick photos',
+        icon: Camera,
+        iconBg: 'bg-sky-50 text-sky-600 ring-sky-200/70',
+      },
+      {
+        num: '3',
+        title: 'Build yours',
+        sub: '3D plan & parts list',
+        icon: Hammer,
+        iconBg: 'bg-amber-50 text-amber-600 ring-amber-200/70',
+      },
+      {
+        num: '4',
+        title: 'Learn & grow',
+        sub: 'Coach & AI leaf doctor',
+        icon: BookOpen,
+        iconBg: 'bg-emerald-50 text-emerald-700 ring-emerald-200/70',
+      },
+    ];
+
     return (
-      <div className="mx-auto max-w-lg px-5 py-7 sm:py-10">
-        <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-semibold text-emerald-700">
-          <Sparkles className="h-3 w-3" />
-          Custom Hydroponic Design
-        </div>
+      <div className="mx-auto max-w-lg px-4 py-4 sm:px-5 sm:py-6">
+        {/* Visual Hero Photo with Floating Callout Pills */}
+        <div className="relative overflow-hidden rounded-3xl border border-gray-200/80 bg-[#f5f6f8] shadow-xs">
+          <img
+            src="/images/farmlit-welcome.jpg"
+            alt="A soil-free Indian apartment balcony Farmlit growing fresh leafy greens, herbs, and cherry tomatoes"
+            className="h-48 w-full object-cover sm:h-52"
+          />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/55 via-black/20 to-transparent" />
 
-        <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-gray-900 sm:text-3xl">
-          Grow fresh sabzi right on your balcony.
-        </h1>
-        <p className="mt-2.5 text-sm leading-relaxed text-gray-500">
-          To design a hydroponic Farmlit tuned to your home and savings goals,
-          our AI Agro-Engineer needs 3 quick things from you:
-        </p>
+          <div className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-1 text-[10px] font-bold text-gray-800 shadow-xs backdrop-blur-md">
+            <Sprout className="h-3 w-3 text-emerald-600" />
+            Balcony Farmlit
+          </div>
 
-        {/* Visible 12 Indian Languages Showcase Strip */}
-        <div className="mt-4 flex flex-wrap items-center gap-1.5">
-          {[
-            'Hinglish',
-            'हिन्दी',
-            'मराठी',
-            'தமிழ்',
-            'বাংলা',
-            'తెలుగు',
-            'ગુજરાતી',
-            'ಕನ್ನಡ',
-            '+4 more',
-          ].map((lang) => (
-            <span
-              key={lang}
-              className="rounded-full border border-emerald-200/80 bg-emerald-50/70 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-800"
-            >
-              {lang}
+          <div className="absolute inset-x-2.5 bottom-2.5 flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 rounded-full bg-white/92 px-2.5 py-1 text-[10px] font-semibold text-gray-900 shadow-xs backdrop-blur-md">
+              <Droplets className="h-3 w-3 text-sky-600" />
+              Water, no soil
             </span>
-          ))}
-        </div>
-
-        <div className="my-6 space-y-3">
-          <div className="flex items-start gap-3.5 rounded-2xl border border-gray-200/80 bg-[#f5f6f8] p-4">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-gray-200 bg-white">
-              <Mic className="h-4 w-4 text-emerald-600" />
-            </div>
-            <div>
-              <div className="text-sm font-bold text-gray-900">
-                1. Quick Kitchen Voice Chat
-              </div>
-              <p className="mt-0.5 text-xs leading-relaxed text-gray-500">
-                Tell us what greens &amp; veggies your family buys, how often,
-                and your budget — in any of 12 Indian languages.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-start gap-3.5 rounded-2xl border border-gray-200/80 bg-[#f5f6f8] p-4">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-gray-200 bg-white">
-              <Receipt className="h-4 w-4 text-amber-600" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2 text-sm font-bold text-gray-900">
-                2. Scan a Grocery Bill
-                <span className="rounded-full border border-gray-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-gray-500">
-                  Optional
-                </span>
-              </div>
-              <p className="mt-0.5 text-xs leading-relaxed text-gray-500">
-                Upload a Blinkit, Zepto, or local sabzi bill so we calculate
-                your real monthly ₹ savings.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-start gap-3.5 rounded-2xl border border-gray-200/80 bg-[#f5f6f8] p-4">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-gray-200 bg-white">
-              <Camera className="h-4 w-4 text-sky-600" />
-            </div>
-            <div>
-              <div className="text-sm font-bold text-gray-900">
-                3. Snap Your Balcony
-              </div>
-              <p className="mt-0.5 text-xs leading-relaxed text-gray-500">
-                Click 1–3 photos so we map your exact space, railing, AC unit
-                &amp; sunlight before generating 3D plans.
-              </p>
-            </div>
+            <span className="inline-flex items-center gap-1 rounded-full bg-white/92 px-2.5 py-1 text-[10px] font-semibold text-gray-900 shadow-xs backdrop-blur-md">
+              <Sun className="h-3 w-3 text-amber-500" />
+              Any balcony
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-white/92 px-2.5 py-1 text-[10px] font-semibold text-gray-900 shadow-xs backdrop-blur-md">
+              <IndianRupee className="h-3 w-3 text-emerald-600" />
+              Saves on sabzi
+            </span>
           </div>
         </div>
 
+        {/* Crisp Centered Headline */}
+        <div className="mt-4 text-center">
+          <h1 className="text-[22px] font-extrabold leading-tight tracking-tight text-gray-900 sm:text-2xl">
+            Learn hydroponics.
+            <br />
+            Build your own Farmlit.
+          </h1>
+          <p className="mt-1 text-xs font-medium text-gray-500">
+            Fresh palak, herbs &amp; tomatoes grown right on your balcony.
+          </p>
+        </div>
+
+        {/* 2×2 Visual Journey Bento Grid */}
+        <div className="mt-4">
+          <div className="mb-2 flex items-center justify-between px-0.5">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
+              Your 4-Step Journey
+            </span>
+            <span className="text-[10px] font-semibold text-emerald-700">
+              12 Indian languages
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            {journeyCards.map((card) => {
+              const Icon = card.icon;
+              return (
+                <div
+                  key={card.num}
+                  className="relative rounded-2xl border border-gray-200/80 bg-[#f5f6f8]/80 p-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <div
+                      className={`flex h-8 w-8 items-center justify-center rounded-xl ring-1 ${card.iconBg}`}
+                    >
+                      <Icon className="h-4 w-4" />
+                    </div>
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white text-[10px] font-bold text-gray-400 ring-1 ring-gray-200">
+                      {card.num}
+                    </span>
+                  </div>
+                  <div className="mt-2.5 text-xs font-bold text-gray-900">
+                    {card.title}
+                  </div>
+                  <div className="mt-0.5 text-[11px] font-medium text-gray-500">
+                    {card.sub}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Primary CTA */}
         <button
           type="button"
           onClick={() => {
@@ -175,30 +222,32 @@ export function StudioColdStart() {
               setStudioPhase('signin');
             }
           }}
-          className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 active:scale-[0.99]"
+          className="mt-4 flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 active:scale-[0.99]"
         >
-          <Mic className="h-4 w-4" />
-          {authUser
-            ? 'Start 12-Language Voice Chat'
-            : 'Sign In to Start Voice Chat'}
+          {authUser ? 'Start 12-Language Voice Chat' : 'Start Building My Farmlit'}
+          <ArrowRight className="h-4 w-4" />
         </button>
 
         {!authUser && (
-          <p className="mt-2.5 text-center text-[11px] text-gray-400">
-            Free account · Saves your balcony plans, voice profile &amp; Carrot
-            Coach progress.
+          <p className="mt-2 text-center text-[11px] text-gray-400">
+            Free account · Saves your 3D plans &amp; coaching progress
           </p>
         )}
       </div>
     );
   }
 
-  // Phase 2: Step 1 — Voice Bot (Try before Login!)
+  // Phase 2: Step 1 — Voice Bot
   if (studioPhase === 'voice') {
     const growable = household.items.filter((i) => i.cropId !== null);
     return (
-      <div className="mx-auto max-w-lg px-5 py-7">
-        <StepBar step={1} label="Step 1 of 3 · Kitchen Voice Interview" />
+      <div className="mx-auto max-w-lg px-5 py-6">
+        <StepBar
+          step={1}
+          label="Step 1 of 3 · Kitchen Voice Interview"
+          onBack={() => setStudioPhase(authUser ? 'welcome' : 'signin')}
+          onNavigate={setStudioPhase}
+        />
 
         <h2 className="text-xl font-extrabold tracking-tight text-gray-900">
           Tell us what your kitchen buys
@@ -208,7 +257,7 @@ export function StudioColdStart() {
           Sarvam voice bot captures your family size, crops, and budget.
         </p>
 
-        <div className="my-5 rounded-2xl border border-gray-200 bg-[#f5f6f8] p-4 space-y-3">
+        <div className="my-5 space-y-3 rounded-2xl border border-gray-200 bg-[#f5f6f8] p-4">
           <div className="flex items-center justify-between text-xs">
             <span className="font-semibold text-gray-700">
               Current Kitchen Profile
@@ -257,7 +306,7 @@ export function StudioColdStart() {
     );
   }
 
-  // Phase 3: Sign-In Gate (Right after Voice Interview!)
+  // Phase 3: Sign-In Screen (Clean Email + Password + Back button)
   if (studioPhase === 'signin') {
     const topCrops = household.items
       .filter((i) => i.cropId !== null)
@@ -266,10 +315,21 @@ export function StudioColdStart() {
       .join(', ');
 
     return (
-      <div className="mx-auto max-w-md px-5 py-7">
-        <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-semibold text-emerald-700">
-          <Lock className="h-3 w-3" />
-          Save Your Progress
+      <div className="mx-auto max-w-md px-5 py-6">
+        <button
+          type="button"
+          onClick={() => setStudioPhase('welcome')}
+          className="mb-4 inline-flex items-center gap-1 rounded-full border border-gray-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-gray-600 transition hover:bg-gray-50 hover:text-gray-900"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Back
+        </button>
+
+        <div>
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-semibold text-emerald-700">
+            <Lock className="h-3 w-3" />
+            Save Your Progress
+          </div>
         </div>
 
         <h1 className="mt-3 text-xl font-extrabold tracking-tight text-gray-900">
@@ -281,7 +341,6 @@ export function StudioColdStart() {
           laptop.
         </p>
 
-        {/* Endowment summary only if they already completed voice */}
         {voiceCompleted && (
           <div className="my-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3.5">
             <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
@@ -310,7 +369,7 @@ export function StudioColdStart() {
           </div>
         )}
 
-        <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-[#f5f6f8] p-1">
+        <div className="mt-5 mb-3 grid grid-cols-2 gap-1 rounded-xl bg-[#f5f6f8] p-1">
           <button
             type="button"
             onClick={() => {
@@ -397,8 +456,13 @@ export function StudioColdStart() {
   // Phase 4: Step 2 — Scan Bill (Skippable!)
   if (studioPhase === 'bill') {
     return (
-      <div className="mx-auto max-w-lg px-5 py-7">
-        <StepBar step={2} label="Step 2 of 3 · Grocery Bill (Optional)" />
+      <div className="mx-auto max-w-lg px-5 py-6">
+        <StepBar
+          step={2}
+          label="Step 2 of 3 · Grocery Bill (Optional)"
+          onBack={() => setStudioPhase('voice')}
+          onNavigate={setStudioPhase}
+        />
 
         <h2 className="text-xl font-extrabold tracking-tight text-gray-900">
           Scan a sabzi or grocery bill
@@ -449,8 +513,13 @@ export function StudioColdStart() {
 
   // Phase 5: Step 3 — Balcony Photos
   return (
-    <div className="mx-auto max-w-lg px-5 py-7">
-      <StepBar step={3} label="Step 3 of 3 · Snap Your Balcony" />
+    <div className="mx-auto max-w-lg px-5 py-6">
+      <StepBar
+        step={3}
+        label="Step 3 of 3 · Snap Your Balcony"
+        onBack={() => setStudioPhase('bill')}
+        onNavigate={setStudioPhase}
+      />
 
       <h2 className="text-xl font-extrabold tracking-tight text-gray-900">
         Click 1–3 photos of your balcony
@@ -489,26 +558,65 @@ export function StudioColdStart() {
   );
 }
 
-function StepBar({ step, label }: { step: 1 | 2 | 3; label: string }) {
+function StepBar({
+  step,
+  label,
+  onBack,
+  onNavigate,
+}: {
+  step: 1 | 2 | 3;
+  label: string;
+  onBack: () => void;
+  onNavigate: (phase: StudioPhase) => void;
+}) {
   return (
     <div className="mb-5">
-      <div className="mb-2 flex items-center justify-between text-[11px] font-bold text-gray-500">
-        <span>{label}</span>
-        <span>{Math.round((step / 3) * 100)}%</span>
+      <div className="mb-3 flex items-center justify-between">
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-gray-600 transition hover:bg-gray-50 hover:text-gray-900"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Back
+        </button>
+        <span className="text-[11px] font-bold text-gray-500">{label}</span>
       </div>
+
       <div className="grid grid-cols-3 gap-1.5">
-        {[1, 2, 3].map((n) => (
-          <div
-            key={n}
-            className={`h-1.5 rounded-full ${
-              n < step
-                ? 'bg-emerald-600'
-                : n === step
-                  ? 'bg-gray-900'
-                  : 'bg-gray-200'
-            }`}
-          />
-        ))}
+        {ONBOARDING_STEPS.map((item) => {
+          const isCurrent = item.step === step;
+          const isDone = item.step < step;
+          return (
+            <button
+              key={item.step}
+              type="button"
+              onClick={() => onNavigate(item.phase)}
+              className="group text-left"
+            >
+              <div
+                className={`h-1.5 rounded-full transition ${
+                  isDone
+                    ? 'bg-emerald-600'
+                    : isCurrent
+                      ? 'bg-gray-900'
+                      : 'bg-gray-200 group-hover:bg-gray-300'
+                }`}
+              />
+              <div
+                className={`mt-1 text-center text-[10px] font-semibold transition ${
+                  isCurrent
+                    ? 'text-gray-900'
+                    : isDone
+                      ? 'text-emerald-700 group-hover:text-emerald-800'
+                      : 'text-gray-400 group-hover:text-gray-600'
+                }`}
+              >
+                {item.shortLabel}
+              </div>
+            </button>
+          );
+        })}
       </div>
     </div>
   );

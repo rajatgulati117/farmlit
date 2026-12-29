@@ -455,3 +455,9 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
   - Added Node-runtime `POST /api/plan/ask` calling `askAboutPlan()` with Supabase Bearer token authentication and a 20 questions/hour per-user rate limit.
   - Added **"Ask About This Plan"** box under the chosen plan (sending last 3 Q&As as `before`, Bulbul playback, and a 1-tap **"Ask AI to Redesign"** button when `kind === 'change_request'`).
 - **Mobile Polish Included:** Committed the 4 mobile polish fixes (`globals.css`, `layout.tsx`, `page.tsx`, `StudioColdStart.tsx`). Did NOT connect `designFarmletWithAi` (withdrawn).
+
+## [2026-12-29 18:45 IST] Antigravity — Ported Polished `/ui-playground` UI/UX Into Live App
+- **Welcome & Onboarding (`public/images/farmlit-welcome.jpg`, `StudioColdStart.tsx`):** Ported the hero balcony photo with frosted callout pills (`Water, no soil · Any balcony · Saves on sabzi`), centered headline, 2×2 Visual Journey Bento grid, Back buttons, and clickable 3-step StepBar (`1. Voice · 2. Bill · 3. Balcony`).
+- **Active Studio Home (`LockedStudioHome.tsx`, `src/app/page.tsx`):** Ported the Living Farm Dashboard — Today's Next Care Task (1-tap Done), First Harvest Countdown (from real `sowingPlan`), Quick Learn card, and single deduplicated Savings Snapshot Card (with honest `savingsRange`, coverage bar, and collapsible weekly crops list).
+- **Carrot Coach (`CarrotCoachPanel.tsx`):** Ported the `Parts & Setup` pill + dedicated One-Time Setup Drawer with graduating banner, top expandable **Ask Carrot Coach** Q&A bar (wired to `/api/coach/qa`), and crisp `Today · Care · Learn` sub-tabs while keeping weekly collapsible task accordions and the Palak vs. Dhaniya harvest lesson fix.
+- **Dr. Spinach (`DrSpinachPanel.tsx`):** Added instant symptom search bar to the **Signs to Look For** visual field guide alongside the VLM + Metadata Fusion + Supabase Agronomy RAG diagnosis flow.

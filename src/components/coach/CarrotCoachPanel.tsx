@@ -5,14 +5,20 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  CalendarCheck,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   Circle,
   Clock,
   Globe,
+  Hammer,
   Loader2,
+  Lock,
+  MessageCircleQuestion,
   Send,
+  Sun,
   Volume2,
 } from 'lucide-react';
 import type { CareTask, LanguagePreference } from '@/types/contracts';
@@ -22,7 +28,7 @@ import { playSpeech, stopSpeaking } from '@/lib/clientMedia';
 import { formatMonthlySavingsRange } from '@/lib/formatSavings';
 import { BomChecklist } from '@/components/dashboard/BomChecklist';
 
-type CoachSection = 'journey' | 'setup' | 'farming';
+type CoachSection = 'today' | 'care' | 'learn';
 type LessonLang = 'hinglish' | 'en' | 'hi';
 
 interface FarmingLesson {
@@ -183,14 +189,21 @@ export function CarrotCoachPanel() {
     careSchedules,
     completedTaskIds,
     toggleTaskCompleted,
+    checkedBomKeys,
     completedLessonIds,
     toggleLessonCompleted,
     household,
-    crops,
     setMainTab,
   } = useFarmletStore();
 
-  const [section, setSection] = useState<CoachSection>('journey');
+  const [section, setSection] = useState<CoachSection>('today');
+  const [showSetupDrawer, setShowSetupDrawer] = useState(false);
+  const [setupBannerHidden, setSetupBannerHidden] = useState(false);
+  const [qaExpanded, setQaExpanded] = useState(false);
+  const [topQaInput, setTopQaInput] = useState('');
+  const [topQaLoading, setTopQaLoading] = useState(false);
+  const [topQaReply, setTopQaReply] = useState<string | null>(null);
+
   const [openLessonId, setOpenLessonId] = useState<string | null>(null);
   const [lessonLang, setLessonLang] = useState<LessonLang>(
     household.preferredLanguage
@@ -206,7 +219,6 @@ export function CarrotCoachPanel() {
     plans[0]) as PlannedFarmlet | undefined;
   const schedule = careSchedules[activePlanId];
 
-  // Group schedule tasks by week for clean collapsible accordions
   const weekGroups = useMemo(() => {
     if (!schedule) return [] as { week: number; tasks: CareTask[] }[];
     const map = new Map<number, CareTask[]>();
@@ -220,7 +232,6 @@ export function CarrotCoachPanel() {
       .map(([week, tasks]) => ({ week, tasks }));
   }, [schedule]);
 
-  // Default open week = first week that still has an incomplete task
   const defaultOpenWeek = useMemo(() => {
     const firstOpen = weekGroups.find((g) =>
       g.tasks.some((t) => !completedTaskIds.includes(t.id))
@@ -230,60 +241,37 @@ export function CarrotCoachPanel() {
 
   const activeOpenWeek = userExpandedWeek ?? defaultOpenWeek;
 
-  // Dynamic journey milestones built from plan.sowingPlan (safe if missing)
-  const sowingSummary = useMemo(() => {
-    const batches = plan?.sowingPlan;
-    if (!Array.isArray(batches) || batches.length === 0) return null;
-    const sowWeeks = [...new Set(batches.map((b) => b.week))].sort((a, b) => a - b);
-    const firstHarvestWeek = Math.max(
-      1,
-      Math.ceil(Math.min(...batches.map((b) => b.firstHarvestDay)) / 7)
-    );
-    const fullPlantedWeek = Math.max(
-      1,
-      Math.ceil(Math.max(...batches.map((b) => b.moveInDay)) / 7)
-    );
-    const cropNames = [...new Set(batches.map((b) => b.cropId))]
-      .map((id) => crops[id]?.name.split(' (')[0] ?? id)
-      .slice(0, 5);
-    return {
-      firstSowWeek: sowWeeks[0] ?? 1,
-      lastSowWeek: sowWeeks[sowWeeks.length - 1] ?? 1,
-      batchCount: batches.length,
-      firstHarvestWeek,
-      fullPlantedWeek,
-      cropNames,
-    };
-  }, [plan, crops]);
-
   // Gate until a plan is locked in Studio
   if (!lockedPlanId) {
     return (
-      <div className="mx-auto max-w-md px-5 py-14 text-center">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-orange-200 bg-orange-50 text-2xl">
-          🥕
+      <div className="mx-auto max-w-md px-5 py-12 text-center">
+        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 ring-1 ring-emerald-200">
+          <Lock className="h-6 w-6" />
         </div>
         <h2 className="mt-4 text-lg font-extrabold tracking-tight text-gray-900">
-          Carrot Coach unlocks once you pick a plan
+          Carrot Coach unlocks after you lock a plan
         </h2>
-        <p className="mt-2 text-xs leading-relaxed text-gray-500">
-          Finish your 3-step design in Studio and lock in your Farmlit plan —
-          Carrot Coach will populate with your exact Setup Guide, hardware BOM,
-          and week-by-week Farming Lessons.
+        <p className="mt-1.5 text-xs leading-relaxed text-gray-500">
+          Finish your balcony setup in Studio and lock in your favorite plan to
+          unlock Today&apos;s tasks, weekly Care schedule, and Farming Academy.
         </p>
         <button
           type="button"
           onClick={() => setMainTab('studio')}
-          className="mt-5 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-6 py-2.5 text-xs font-bold text-white transition hover:bg-emerald-700"
+          className="mt-5 inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-6 py-2.5 text-xs font-bold text-white transition hover:bg-emerald-700"
         >
-          Go to Studio
+          Go to Studio Plans
           <ArrowRight className="h-4 w-4" />
         </button>
       </div>
     );
   }
 
-  const handlePlayVoice = (id: string, script: string, lang: LanguagePreference) => {
+  const handlePlayVoice = (
+    id: string,
+    script: string,
+    lang: LanguagePreference
+  ) => {
     if (speakingId === id) {
       stopSpeaking();
       setSpeakingId(null);
@@ -293,11 +281,23 @@ export function CarrotCoachPanel() {
     void playSpeech(script, lang, undefined, () => setSpeakingId(null));
   };
 
-  const askCoach = async (question: string, lessonTitle: string) => {
+  const askCoachApi = async (
+    question: string,
+    lessonTitle: string,
+    target: 'top' | 'lesson'
+  ) => {
     const trimmed = question.trim();
-    if (!trimmed || qaLoading) return;
-    setQaLoading(true);
-    setQaAnswer(null);
+    if (!trimmed) return;
+    if (target === 'top') {
+      if (topQaLoading) return;
+      setTopQaLoading(true);
+      setTopQaReply(null);
+    } else {
+      if (qaLoading) return;
+      setQaLoading(true);
+      setQaAnswer(null);
+    }
+
     try {
       const res = await fetch('/api/coach/qa', {
         method: 'POST',
@@ -310,555 +310,681 @@ export function CarrotCoachPanel() {
         }),
       });
       const data = (await res.json()) as { answer?: string; error?: string };
-      setQaAnswer(
+      const reply =
         data.answer ??
-          data.error ??
-          'Keep your water pH near 6.0 and check the pump timer.'
-      );
-      setQaInput('');
+        data.error ??
+        'Keep your water pH near 6.0 and check the pump timer.';
+      if (target === 'top') {
+        setTopQaReply(reply);
+        setTopQaInput('');
+      } else {
+        setQaAnswer(reply);
+        setQaInput('');
+      }
     } finally {
-      setQaLoading(false);
+      if (target === 'top') setTopQaLoading(false);
+      else setQaLoading(false);
     }
   };
 
-  const totalSetupSteps = schedule?.tasks.length ?? 0;
-  const doneSetupSteps = schedule
-    ? schedule.tasks.filter((t) => completedTaskIds.includes(t.id)).length
-    : 0;
-  const doneLessons = FARMING_LESSONS.filter((l) =>
-    completedLessonIds.includes(l.id)
-  ).length;
-  const totalItems = totalSetupSteps + FARMING_LESSONS.length;
-  const overallPct =
-    totalItems > 0
-      ? Math.round(((doneSetupSteps + doneLessons) / totalItems) * 100)
-      : 0;
-
+  const nextTask =
+    schedule?.tasks.find((t) => !completedTaskIds.includes(t.id)) ??
+    schedule?.tasks[0];
+  const nextLesson =
+    FARMING_LESSONS.find((l) => !completedLessonIds.includes(l.id)) ??
+    FARMING_LESSONS[0];
   const openLesson = FARMING_LESSONS.find((l) => l.id === openLessonId) ?? null;
+
+  const boughtBomCount = plan
+    ? plan.bom.filter((_, idx) => checkedBomKeys.includes(`${plan.id}-${idx}`))
+        .length
+    : 0;
+  const totalBomCount = plan?.bom.length ?? 0;
+  const setupCompleted =
+    setupBannerHidden || (totalBomCount > 0 && boughtBomCount === totalBomCount);
+
   const totalWeeks = schedule?.totalWeeks ?? 8;
   const monthlySavings = plan ? formatMonthlySavingsRange(plan) : null;
 
-  return (
-    <div className="mx-auto max-w-2xl px-4 py-4 space-y-4">
-      {/* Sub-navigation: Journey | 1. Setup | 2. Farming */}
-      <div className="grid grid-cols-3 gap-1 rounded-xl bg-[#f5f6f8] p-1">
-        {(
-          [
-            { id: 'journey', label: 'Journey' },
-            { id: 'setup', label: '1. Setup' },
-            { id: 'farming', label: '2. Farming' },
-          ] as const
-        ).map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => {
-              setSection(tab.id);
-              setOpenLessonId(null);
-              setQaAnswer(null);
-              stopSpeaking();
-              setSpeakingId(null);
-            }}
-            className={`min-h-[36px] rounded-lg text-xs font-bold transition ${
-              section === tab.id
-                ? 'bg-white text-gray-900 shadow-2xs'
-                : 'text-gray-500 hover:text-gray-800'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      {/* SECTION 1: JOURNEY OVERVIEW (Dynamic from sowingPlan & schedule.totalWeeks) */}
-      {section === 'journey' && (
-        <div className="space-y-4">
-          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 tabular-nums">
-            <div className="flex items-center justify-between text-xs font-bold text-emerald-800">
-              <span>Your Hydroponic Journey ({plan?.title})</span>
-              <span>{overallPct}% Complete</span>
-            </div>
-            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-emerald-100">
-              <div
-                className="h-full rounded-full bg-emerald-600 transition-all duration-300"
-                style={{ width: `${overallPct}%` }}
-              />
-            </div>
-            <div className="mt-2 text-[11px] text-emerald-800/80">
-              Tasks: {doneSetupSteps}/{totalSetupSteps} done · Farming:{' '}
-              {doneLessons}/{FARMING_LESSONS.length} lessons
-            </div>
-          </div>
-
-          <div>
-            <h2 className="text-lg font-extrabold tracking-tight text-gray-900">
-              What to Expect (Weeks 1–{totalWeeks})
-            </h2>
-            <p className="mt-0.5 text-xs text-gray-500">
-              Built directly from your plan&apos;s staggered sowing schedule so
-              you harvest steadily every week.
-            </p>
-          </div>
-
-          <div className="space-y-3">
-            <div className="rounded-2xl border border-emerald-600 bg-white p-4 ring-1 ring-emerald-600/15">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
-                Week 1 · Hardware &amp; First Sow
-              </div>
-              <div className="mt-1 text-sm font-bold text-gray-900">
-                Part 1: BOM Checklist &amp; Setup
-              </div>
-              <p className="mt-1 text-xs leading-relaxed text-gray-500">
-                Gather your hardware parts (₹
-                {plan?.economics.setupCostInr.toLocaleString('en-IN')} est.),
-                assemble your system, mix Hydro A+B nutrients, and sow your
-                first batch.
-              </p>
-              <button
-                type="button"
-                onClick={() => setSection('setup')}
-                className="mt-3 inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
-              >
-                Open Setup &amp; Weekly Tasks
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            <div className="rounded-2xl border border-gray-200 bg-white p-4">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
-                {sowingSummary
-                  ? `Weeks ${sowingSummary.firstSowWeek}–${sowingSummary.lastSowWeek} · Staggered Sowing`
-                  : 'Weeks 2–3 · Sprouts'}
-              </div>
-              <div className="mt-1 text-sm font-bold text-gray-900">
-                {sowingSummary
-                  ? `${sowingSummary.batchCount} Staggered Batches (${sowingSummary.cropNames.join(', ')})`
-                  : 'Green Shoots & 5-Min Sunday pH Check'}
-              </div>
-              <p className="mt-1 text-xs leading-relaxed text-gray-500">
-                {sowingSummary
-                  ? `You sow small weekly batches instead of all at once — all slots fill by Week ${sowingSummary.fullPlantedWeek}, avoiding gluts.`
-                  : 'First sprouts pop through cocopeat plugs. Only 5 minutes every Sunday to dip a pH strip and top up water.'}
-              </p>
-            </div>
-
-            <div className="rounded-2xl border border-gray-200 bg-white p-4">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
-                {sowingSummary
-                  ? `Week ${sowingSummary.firstHarvestWeek} · First Harvest`
-                  : 'Weeks 4–5 · First Harvest'}
-              </div>
-              <div className="mt-1 text-sm font-bold text-gray-900">
-                {sowingSummary
-                  ? `First Fresh Harvest (${sowingSummary.cropNames.slice(0, 3).join(', ')})`
-                  : 'Snip Your First Fresh Greens'}
-              </div>
-              <p className="mt-1 text-xs leading-relaxed text-gray-500">
-                Harvest outer Palak leaves for repeat cuts, and harvest whole
-                Dhaniya/Methi bunches before dropping fresh seed plugs.
-              </p>
-            </div>
-
-            <div className="rounded-2xl border border-gray-200 bg-white p-4">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
-                Week {Math.min(totalWeeks, (sowingSummary?.fullPlantedWeek ?? 5) + 1)}–
-                {totalWeeks}+ · Savings Rhythm
-              </div>
-              <div className="mt-1 text-sm font-bold text-gray-900">
-                Est. {monthlySavings ? monthlySavings.text : 'Steady Monthly Savings'}
-              </div>
-              <p className="mt-1 text-xs leading-relaxed text-gray-500">
-                Your balcony hits steady weekly harvest rhythm. Use Dr. Spinach
-                anytime a leaf looks unusual.
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* SECTION 2: SETUP + BOM + WEEKLY COLLAPSIBLE TASK ACCORDIONS */}
-      {section === 'setup' && (
-        <div className="space-y-6">
-          <BomChecklist />
-
-          {weekGroups.length > 0 && (
-            <div className="space-y-3">
-              <div>
-                <h3 className="text-base font-bold tracking-tight text-gray-900">
-                  Weekly Setup, Sowing &amp; Harvest Schedule ({totalWeeks} Weeks)
-                </h3>
-                <p className="text-xs text-gray-500">
-                  Grouped by week so you only focus on what&apos;s due right now
-                </p>
-              </div>
-
-              {weekGroups.map(({ week, tasks }) => {
-                const isOpen = activeOpenWeek === week;
-                const doneCount = tasks.filter((t) =>
-                  completedTaskIds.includes(t.id)
-                ).length;
-                const allDone = doneCount === tasks.length;
-
-                return (
-                  <div
-                    key={week}
-                    className={`overflow-hidden rounded-2xl border bg-white transition ${
-                      isOpen ? 'border-emerald-300' : 'border-gray-200'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setUserExpandedWeek(isOpen ? -1 : week)
-                      }
-                      className="flex min-h-[52px] w-full items-center justify-between gap-2 px-4 py-3 text-left hover:bg-[#f5f6f8]/60"
-                    >
-                      <div className="flex items-center gap-2.5">
-                        {isOpen ? (
-                          <ChevronDown className="h-4 w-4 text-emerald-600" />
-                        ) : (
-                          <ChevronRight className="h-4 w-4 text-gray-400" />
-                        )}
-                        <span className="text-sm font-bold text-gray-900">
-                          Week {week}
-                        </span>
-                        {week === defaultOpenWeek && !allDone && (
-                          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                            Current
-                          </span>
-                        )}
-                      </div>
-                      <span
-                        className={`text-xs font-semibold tabular-nums ${
-                          allDone ? 'text-emerald-600' : 'text-gray-400'
-                        }`}
-                      >
-                        {doneCount}/{tasks.length} done
-                      </span>
-                    </button>
-
-                    {isOpen && (
-                      <div className="space-y-2.5 border-t border-gray-100 bg-[#f5f6f8]/40 p-3">
-                        {tasks.map((task) => {
-                          const done = completedTaskIds.includes(task.id);
-                          const isSpeaking = speakingId === task.id;
-                          return (
-                            <div
-                              key={task.id}
-                              className={`rounded-xl border p-3.5 transition ${
-                                done
-                                  ? 'border-emerald-200 bg-emerald-50/40'
-                                  : 'border-gray-200 bg-white'
-                              }`}
-                            >
-                              <div className="flex items-start gap-3">
-                                <button
-                                  type="button"
-                                  onClick={() => toggleTaskCompleted(task.id)}
-                                  className="mt-0.5 shrink-0"
-                                  aria-label={`Mark ${task.title} complete`}
-                                >
-                                  {done ? (
-                                    <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-                                  ) : (
-                                    <Circle className="h-5 w-5 text-gray-300" />
-                                  )}
-                                </button>
-
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-700">
-                                      Day {task.day}
-                                    </span>
-                                    <span className="inline-flex items-center gap-1 text-[11px] text-gray-400 tabular-nums">
-                                      <Clock className="h-3 w-3" />
-                                      {task.estimatedMinutes}m
-                                    </span>
-                                  </div>
-                                  <div
-                                    className={`mt-1.5 text-xs font-bold ${
-                                      done
-                                        ? 'line-through text-gray-400'
-                                        : 'text-gray-900'
-                                    }`}
-                                  >
-                                    {task.title}
-                                  </div>
-                                  <p className="mt-1 text-xs leading-relaxed text-gray-600">
-                                    {task.instructions}
-                                  </p>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handlePlayVoice(
-                                        task.id,
-                                        task.voiceScript,
-                                        household.preferredLanguage
-                                      )
-                                    }
-                                    className={`mt-2 inline-flex min-h-[32px] items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition ${
-                                      isSpeaking
-                                        ? 'border-amber-300 bg-amber-50 text-amber-800'
-                                        : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                                    }`}
-                                  >
-                                    <Volume2 className="h-3.5 w-3.5" />
-                                    {isSpeaking ? 'Stop Audio' : 'Play Voice Guide'}
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* SECTION 3: FARMING ACADEMY (LIST OR LESSON DETAIL) */}
-      {section === 'farming' && !openLesson && (
-        <div className="space-y-3">
-          <div>
-            <h2 className="text-lg font-extrabold tracking-tight text-gray-900">
-              Part 2: Farming Academy
-            </h2>
-            <p className="mt-0.5 text-xs text-gray-500">
-              Short lessons with Sarvam Bulbul voice guides, multi-language
-              reading, and live AI Q&amp;A.
-            </p>
-          </div>
-
-          {FARMING_LESSONS.map((lesson) => {
-            const done = completedLessonIds.includes(lesson.id);
-            return (
-              <button
-                key={lesson.id}
-                type="button"
-                onClick={() => {
-                  setOpenLessonId(lesson.id);
-                  setQaAnswer(null);
-                }}
-                className={`flex w-full items-center gap-3.5 rounded-2xl border p-4 text-left transition ${
-                  done
-                    ? 'border-emerald-200 bg-emerald-50/40'
-                    : 'border-gray-200 bg-white hover:border-emerald-400'
-                }`}
-              >
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#f5f6f8] text-emerald-700">
-                  {done ? (
-                    <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-                  ) : (
-                    <BookOpen className="h-5 w-5" />
-                  )}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-[10px] font-bold uppercase text-emerald-700">
-                    {lesson.week} · {lesson.mins}
-                  </div>
-                  <div className="mt-0.5 text-sm font-bold text-gray-900">
-                    {lesson.title}
-                  </div>
-                  <div className="mt-1.5 flex flex-wrap gap-1.5 text-[10px] font-semibold text-gray-500">
-                    <span className="rounded-full bg-[#f5f6f8] px-2 py-0.5">
-                      Bulbul Audio
-                    </span>
-                    <span className="rounded-full bg-[#f5f6f8] px-2 py-0.5">
-                      3 Languages
-                    </span>
-                    <span className="rounded-full bg-[#f5f6f8] px-2 py-0.5">
-                      Sarvam 105B Q&amp;A
-                    </span>
-                  </div>
-                </div>
-                <ArrowRight className="h-4 w-4 shrink-0 text-gray-400" />
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {/* INSIDE A LESSON */}
-      {section === 'farming' && openLesson && (
-        <div className="space-y-4">
+  /* Dedicated Parts & Setup Drawer (accessible anytime from top pill) */
+  if (showSetupDrawer) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-4 p-4">
+        <div className="flex items-center justify-between gap-2">
           <button
             type="button"
-            onClick={() => {
-              setOpenLessonId(null);
-              setQaAnswer(null);
-              stopSpeaking();
-              setSpeakingId(null);
-            }}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 hover:underline"
+            onClick={() => setShowSetupDrawer(false)}
+            className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Back to Farming Lessons
+            Back to Coach
           </button>
+          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700">
+            <Hammer className="h-3 w-3" />
+            One-Time Setup
+          </span>
+        </div>
 
-          <div>
-            <div className="text-[11px] font-bold text-emerald-700">
-              {openLesson.week} · {openLesson.mins}
-            </div>
-            <h2 className="mt-0.5 text-lg font-extrabold tracking-tight text-gray-900">
-              {openLesson.title}
-            </h2>
+        <BomChecklist />
+
+        <button
+          type="button"
+          onClick={() => {
+            setSetupBannerHidden((prev) => !prev);
+            setShowSetupDrawer(false);
+          }}
+          className={`flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl px-5 text-xs font-bold transition ${
+            setupCompleted
+              ? 'border border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
+              : 'bg-emerald-600 text-white hover:bg-emerald-700'
+          }`}
+        >
+          <CheckCircle2 className="h-4 w-4" />
+          {setupCompleted
+            ? 'Show Setup Banner on Today Tab'
+            : 'Mark Setup Complete & Hide Banner'}
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-2xl space-y-3.5 p-4">
+      {/* Header + Always-Accessible Parts & Setup Pill */}
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h1 className="text-lg font-extrabold tracking-tight text-gray-900">
+            Carrot Coach
+          </h1>
+          <p className="text-[11px] text-gray-500">
+            Daily care ({totalWeeks}-week plan), lessons &amp; AI help
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setShowSetupDrawer(true)}
+          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+            setupCompleted
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+              : 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+          }`}
+        >
+          <Hammer className="h-3 w-3" />
+          {setupCompleted ? 'Parts & Setup ✓' : 'Parts & Setup'}
+        </button>
+      </div>
+
+      {/* Expandable Ask Carrot Coach Q&A Bar at Top (Sarvam 105B) */}
+      <div className="rounded-2xl border border-gray-200 bg-white shadow-2xs transition">
+        <button
+          type="button"
+          onClick={() => setQaExpanded((prev) => !prev)}
+          className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left"
+        >
+          <div className="flex items-center gap-2 text-xs font-semibold text-gray-700">
+            <MessageCircleQuestion className="h-4 w-4 shrink-0 text-emerald-600" />
+            <span>Ask Carrot Coach a question...</span>
           </div>
+          {qaExpanded ? (
+            <ChevronUp className="h-4 w-4 text-gray-400" />
+          ) : (
+            <ChevronDown className="h-4 w-4 text-gray-400" />
+          )}
+        </button>
 
-          {/* Language Switcher */}
-          <div className="flex flex-wrap gap-1.5">
-            {(
-              [
-                { id: 'hinglish', label: 'Hinglish' },
-                { id: 'en', label: 'English' },
-                { id: 'hi', label: 'हिन्दी' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => {
-                  setLessonLang(opt.id);
-                  stopSpeaking();
-                  setSpeakingId(null);
-                }}
-                className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold transition ${
-                  lessonLang === opt.id
-                    ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
-                    : 'border-gray-200 bg-white text-gray-600'
-                }`}
-              >
-                <Globe className="h-3 w-3" />
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
-          {/* Bulbul Audio Player */}
-          <div className="flex items-center gap-3 rounded-2xl border border-gray-200 bg-[#f5f6f8] p-3.5">
-            <button
-              type="button"
-              onClick={() =>
-                handlePlayVoice(
-                  openLesson.id,
-                  openLesson.content[lessonLang].voiceScript,
-                  lessonLang
-                )
-              }
-              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white transition ${
-                speakingId === openLesson.id
-                  ? 'bg-amber-600'
-                  : 'bg-emerald-600 hover:bg-emerald-700'
-              }`}
-              aria-label="Play lesson audio"
-            >
-              <Volume2 className="h-4 w-4" />
-            </button>
-            <div>
-              <div className="text-xs font-bold text-gray-900">
-                {speakingId === openLesson.id
-                  ? 'Playing Carrot Coach Voice Guide...'
-                  : 'Listen to Lesson (Sarvam Bulbul)'}
-              </div>
-              <div className="text-[11px] text-gray-500">
-                Spoken in{' '}
-                {lessonLang === 'hi'
-                  ? 'Hindi'
-                  : lessonLang === 'en'
-                    ? 'English'
-                    : 'Hinglish'}
-              </div>
-            </div>
-          </div>
-
-          {/* Lesson Body */}
-          <div className="rounded-2xl border border-gray-200 bg-white p-4 space-y-3 text-xs leading-relaxed text-gray-700">
-            <p className="font-medium text-gray-900">
-              {openLesson.content[lessonLang].summary}
-            </p>
-            <ul className="list-disc space-y-1.5 pl-4">
-              {openLesson.content[lessonLang].bullets.map((b, idx) => (
-                <li key={idx}>{b}</li>
-              ))}
-            </ul>
-          </div>
-
-          {/* Ask Carrot Coach (Sarvam 105B) */}
-          <div className="rounded-2xl border border-gray-200 bg-[#f5f6f8] p-4 space-y-2.5">
-            <div className="flex items-center justify-between text-xs font-bold text-gray-900">
-              <span>Ask Carrot Coach about this lesson</span>
-              <span className="text-[10px] font-semibold text-emerald-700">
-                Sarvam 105B
-              </span>
-            </div>
-
+        {qaExpanded && (
+          <div className="space-y-2.5 border-t border-gray-100 px-3.5 pb-3.5 pt-2.5">
             <div className="flex flex-wrap gap-1.5">
-              {openLesson.sampleQuestions.map((q) => (
+              {[
+                'Can I use RO water?',
+                'How often to top up?',
+                'Why are roots browning?',
+              ].map((q) => (
                 <button
                   key={q}
                   type="button"
-                  disabled={qaLoading}
-                  onClick={() => void askCoach(q, openLesson.title)}
-                  className="rounded-full border border-gray-200 bg-white px-2.5 py-1 text-[11px] font-medium text-gray-700 hover:border-emerald-400 hover:text-emerald-800"
+                  disabled={topQaLoading}
+                  onClick={() =>
+                    void askCoachApi(q, 'General Hydroponic Care', 'top')
+                  }
+                  className="rounded-full border border-gray-200 bg-[#f5f6f8] px-2.5 py-1 text-[11px] font-medium text-gray-700 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800"
                 >
                   {q}
                 </button>
               ))}
             </div>
 
+            {topQaReply && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-2.5 text-xs leading-relaxed text-emerald-950">
+                {topQaReply}
+              </div>
+            )}
+
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                void askCoach(qaInput, openLesson.title);
+                void askCoachApi(topQaInput, 'General Hydroponic Care', 'top');
               }}
               className="flex items-center gap-2"
             >
               <input
                 type="text"
-                value={qaInput}
-                onChange={(e) => setQaInput(e.target.value)}
-                placeholder="Ask a doubt in English, Hindi, or Hinglish..."
-                className="h-10 flex-1 rounded-xl border border-gray-200 bg-white px-3 text-xs text-gray-900 placeholder:text-gray-400 focus:border-emerald-500 focus:outline-none"
+                value={topQaInput}
+                onChange={(e) => setTopQaInput(e.target.value)}
+                disabled={topQaLoading}
+                placeholder="Type your hydroponic question..."
+                className="h-9 flex-1 rounded-xl border border-gray-200 bg-[#f5f6f8] px-3 text-xs text-gray-900 placeholder:text-gray-400 focus:border-emerald-500 focus:bg-white focus:outline-none"
               />
               <button
                 type="submit"
-                disabled={qaLoading || !qaInput.trim()}
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white disabled:opacity-40"
+                disabled={topQaLoading || !topQaInput.trim()}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40"
               >
-                {qaLoading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                {topQaLoading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
-                  <Send className="h-4 w-4" />
+                  <Send className="h-3.5 w-3.5" />
                 )}
               </button>
             </form>
+          </div>
+        )}
+      </div>
 
-            {qaAnswer && (
-              <div className="rounded-xl border border-emerald-200 bg-white p-3 text-xs leading-relaxed text-emerald-900">
-                <strong>Carrot Coach: </strong>
-                {qaAnswer}
+      {/* 3 Sub-Tabs: Today · Care · Learn */}
+      <div className="grid grid-cols-3 gap-1 rounded-2xl border border-gray-200 bg-white p-1">
+        {(
+          [
+            { id: 'today' as const, label: 'Today', icon: Sun },
+            { id: 'care' as const, label: 'Care', icon: CalendarCheck },
+            { id: 'learn' as const, label: 'Learn', icon: BookOpen },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const active = section === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                setSection(tab.id);
+                setOpenLessonId(null);
+                setQaAnswer(null);
+                stopSpeaking();
+                setSpeakingId(null);
+              }}
+              className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition ${
+                active
+                  ? 'bg-emerald-600 text-white shadow-2xs'
+                  : 'text-gray-500 hover:text-gray-900'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* TAB 1: TODAY */}
+      {section === 'today' && (
+        <div className="space-y-3">
+          {!setupCompleted && (
+            <button
+              type="button"
+              onClick={() => setShowSetupDrawer(true)}
+              className="flex w-full items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 p-3.5 text-left transition hover:bg-amber-50"
+            >
+              <div className="flex items-center gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-amber-600 ring-1 ring-amber-200">
+                  <Hammer className="h-4 w-4" />
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-gray-900">
+                    Finish One-Time Setup
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-amber-900/80 tabular-nums">
+                    {boughtBomCount}/{totalBomCount} parts acquired · Tap to
+                    open checklist
+                  </div>
+                </div>
+              </div>
+              <ArrowRight className="h-4 w-4 shrink-0 text-amber-700" />
+            </button>
+          )}
+
+          {/* To Do Today */}
+          <div className="rounded-2xl border border-gray-200 bg-white p-4">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                To Do Today
+              </span>
+              <button
+                type="button"
+                onClick={() => setSection('care')}
+                className="text-[11px] font-semibold text-gray-500 hover:text-emerald-700"
+              >
+                Full Care Plan →
+              </button>
+            </div>
+
+            {nextTask && (
+              <div className="mt-2.5 flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-bold leading-snug text-gray-900">
+                    {nextTask.title}
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-gray-500">
+                    <span className="rounded-md bg-[#f5f6f8] px-1.5 py-0.5 font-semibold text-gray-700">
+                      Week {nextTask.week} · Day {nextTask.day}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="h-3 w-3" /> {nextTask.estimatedMinutes}{' '}
+                      min
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handlePlayVoice(
+                          nextTask.id,
+                          nextTask.voiceScript,
+                          household.preferredLanguage
+                        )
+                      }
+                      className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:underline"
+                    >
+                      <Volume2 className="h-3 w-3" />
+                      {speakingId === nextTask.id ? 'Stop' : 'Listen'}
+                    </button>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => toggleTaskCompleted(nextTask.id)}
+                  className={`shrink-0 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                    completedTaskIds.includes(nextTask.id)
+                      ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+                      : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                  }`}
+                >
+                  {completedTaskIds.includes(nextTask.id) ? 'Done ✓' : 'Mark Done'}
+                </button>
               </div>
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              toggleLessonCompleted(openLesson.id);
-              setOpenLessonId(null);
-            }}
-            className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 py-3 text-xs font-bold text-white hover:bg-emerald-700"
-          >
-            <CheckCircle2 className="h-4 w-4" />
-            {completedLessonIds.includes(openLesson.id)
-              ? 'Completed — Back to Lessons'
-              : 'Mark Lesson Complete'}
-          </button>
+          {/* Learn Today */}
+          <div className="rounded-2xl border border-gray-200 bg-white p-4">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700">
+                Learn Today · {nextLesson.mins}
+              </span>
+              <button
+                type="button"
+                onClick={() => setSection('learn')}
+                className="text-[11px] font-semibold text-gray-500 hover:text-emerald-700"
+              >
+                All Lessons →
+              </button>
+            </div>
+            <div className="mt-2 text-sm font-bold text-gray-900">
+              {nextLesson.title}
+            </div>
+            <p className="mt-1 text-xs leading-relaxed text-gray-500">
+              {nextLesson.content[lessonLang].summary}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setSection('learn');
+                setOpenLessonId(nextLesson.id);
+              }}
+              className="mt-3 inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              Read &amp; Listen Now
+            </button>
+          </div>
+
+          {/* Savings Rhythm Summary */}
+          {monthlySavings && (
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-xs text-emerald-900 tabular-nums">
+              <span className="font-bold">Target Rhythm: </span>
+              {monthlySavings.text} once staggered batches reach full harvest.
+            </div>
+          )}
         </div>
       )}
+
+      {/* TAB 2: CARE (Weekly Collapsible Task Accordions from Staggered Sowing) */}
+      {section === 'care' && (
+        <div className="space-y-2.5">
+          {weekGroups.map(({ week, tasks }) => {
+            const isOpen = activeOpenWeek === week;
+            const doneCount = tasks.filter((t) =>
+              completedTaskIds.includes(t.id)
+            ).length;
+            const allDone = doneCount === tasks.length;
+
+            return (
+              <div
+                key={week}
+                className={`overflow-hidden rounded-2xl border bg-white transition ${
+                  isOpen ? 'border-emerald-300' : 'border-gray-200'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => setUserExpandedWeek(isOpen ? -1 : week)}
+                  className="flex min-h-[52px] w-full items-center justify-between gap-2 px-4 py-3 text-left hover:bg-[#f5f6f8]/60"
+                >
+                  <div className="flex items-center gap-2.5">
+                    {isOpen ? (
+                      <ChevronDown className="h-4 w-4 text-emerald-600" />
+                    ) : (
+                      <ChevronRight className="h-4 w-4 text-gray-400" />
+                    )}
+                    <span className="text-sm font-bold text-gray-900">
+                      Week {week}
+                    </span>
+                    {week === defaultOpenWeek && !allDone && (
+                      <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                        Current
+                      </span>
+                    )}
+                  </div>
+                  <span
+                    className={`text-xs font-semibold tabular-nums ${
+                      allDone ? 'text-emerald-600' : 'text-gray-400'
+                    }`}
+                  >
+                    {doneCount}/{tasks.length} done
+                  </span>
+                </button>
+
+                {isOpen && (
+                  <div className="space-y-2.5 border-t border-gray-100 bg-[#f5f6f8]/40 p-3">
+                    {tasks.map((task) => {
+                      const done = completedTaskIds.includes(task.id);
+                      const isSpeaking = speakingId === task.id;
+                      return (
+                        <div
+                          key={task.id}
+                          className={`rounded-xl border p-3.5 transition ${
+                            done
+                              ? 'border-emerald-200 bg-emerald-50/40'
+                              : 'border-gray-200 bg-white'
+                          }`}
+                        >
+                          <div className="flex items-start gap-3">
+                            <button
+                              type="button"
+                              onClick={() => toggleTaskCompleted(task.id)}
+                              className="mt-0.5 shrink-0"
+                              aria-label={`Mark ${task.title} complete`}
+                            >
+                              {done ? (
+                                <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                              ) : (
+                                <Circle className="h-5 w-5 text-gray-300" />
+                              )}
+                            </button>
+
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="rounded-md bg-[#f5f6f8] px-1.5 py-0.5 text-[10px] font-bold text-gray-600">
+                                  Day {task.day}
+                                </span>
+                                <span className="inline-flex items-center gap-1 text-[11px] text-gray-400 tabular-nums">
+                                  <Clock className="h-3 w-3" />
+                                  {task.estimatedMinutes}m
+                                </span>
+                              </div>
+                              <div
+                                className={`mt-1 text-xs font-bold ${
+                                  done
+                                    ? 'line-through text-gray-400'
+                                    : 'text-gray-900'
+                                }`}
+                              >
+                                {task.title}
+                              </div>
+                              <p className="mt-1 text-xs leading-relaxed text-gray-600">
+                                {task.instructions}
+                              </p>
+                              <div className="mt-2 flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handlePlayVoice(
+                                      task.id,
+                                      task.voiceScript,
+                                      household.preferredLanguage
+                                    )
+                                  }
+                                  className={`inline-flex min-h-[30px] items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                                    isSpeaking
+                                      ? 'border-amber-300 bg-amber-50 text-amber-800'
+                                      : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                                  }`}
+                                >
+                                  <Volume2 className="h-3 w-3" />
+                                  {isSpeaking ? 'Stop' : 'Listen'}
+                                </button>
+
+                                {task.category === 'harvest' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSection('learn');
+                                      setOpenLessonId(
+                                        'lesson-cut-and-come-again'
+                                      );
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-semibold text-emerald-800 ring-1 ring-emerald-200/80 hover:bg-emerald-100"
+                                  >
+                                    <BookOpen className="h-3 w-3" />
+                                    Harvest Lesson →
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* TAB 3: LEARN (Farming Academy) */}
+      {section === 'learn' &&
+        (openLesson ? (
+          <div className="space-y-4 rounded-2xl border border-gray-200 bg-white p-4">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenLessonId(null);
+                  setQaAnswer(null);
+                  stopSpeaking();
+                  setSpeakingId(null);
+                }}
+                className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-[#f5f6f8] px-2.5 py-1 text-[11px] font-semibold text-gray-700 hover:bg-gray-200"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                All Lessons
+              </button>
+
+              <div className="inline-flex rounded-full bg-[#f5f6f8] p-0.5 text-[10px] font-bold">
+                {(
+                  [
+                    { id: 'hinglish', label: 'Hinglish' },
+                    { id: 'en', label: 'EN' },
+                    { id: 'hi', label: 'हिन्दी' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setLessonLang(opt.id);
+                      stopSpeaking();
+                      setSpeakingId(null);
+                    }}
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 transition ${
+                      lessonLang === opt.id
+                        ? 'bg-white text-emerald-700 shadow-2xs'
+                        : 'text-gray-500'
+                    }`}
+                  >
+                    <Globe className="h-2.5 w-2.5" />
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="text-[10px] font-bold uppercase text-emerald-700">
+                {openLesson.week} · {openLesson.mins}
+              </div>
+              <h2 className="mt-0.5 text-base font-extrabold text-gray-900">
+                {openLesson.title}
+              </h2>
+              <p className="mt-2 text-xs leading-relaxed text-gray-700">
+                {openLesson.content[lessonLang].summary}
+              </p>
+              <ul className="mt-2.5 list-disc space-y-1.5 pl-4 text-xs leading-relaxed text-gray-600">
+                {openLesson.content[lessonLang].bullets.map((b, idx) => (
+                  <li key={idx}>{b}</li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  handlePlayVoice(
+                    openLesson.id,
+                    openLesson.content[lessonLang].voiceScript,
+                    lessonLang
+                  )
+                }
+                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
+              >
+                <Volume2 className="h-3.5 w-3.5" />
+                {speakingId === openLesson.id
+                  ? 'Stop Audio'
+                  : 'Listen (Sarvam Bulbul)'}
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleLessonCompleted(openLesson.id)}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                  completedLessonIds.includes(openLesson.id)
+                    ? 'bg-emerald-600 text-white'
+                    : 'border border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
+                }`}
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                {completedLessonIds.includes(openLesson.id)
+                  ? 'Completed'
+                  : 'Mark Complete'}
+              </button>
+            </div>
+
+            <div className="space-y-2 rounded-xl border border-gray-200 bg-[#f5f6f8]/70 p-3">
+              <div className="text-[11px] font-bold text-gray-800">
+                Ask about this lesson (Sarvam 105B)
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {openLesson.sampleQuestions.map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    disabled={qaLoading}
+                    onClick={() =>
+                      void askCoachApi(q, openLesson.title, 'lesson')
+                    }
+                    className="rounded-full border border-gray-200 bg-white px-2.5 py-1 text-[11px] font-medium text-gray-700 hover:border-emerald-400 hover:text-emerald-800"
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
+              {qaAnswer && (
+                <div className="rounded-xl bg-white p-2.5 text-xs leading-relaxed text-emerald-950 shadow-2xs">
+                  {qaAnswer}
+                </div>
+              )}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void askCoachApi(qaInput, openLesson.title, 'lesson');
+                }}
+                className="flex items-center gap-2"
+              >
+                <input
+                  type="text"
+                  value={qaInput}
+                  onChange={(e) => setQaInput(e.target.value)}
+                  disabled={qaLoading}
+                  placeholder="Ask anything (e.g. Can I use RO water?)"
+                  className="h-9 flex-1 rounded-xl border border-gray-200 bg-white px-3 text-xs text-gray-900 placeholder:text-gray-400 focus:border-emerald-500 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={qaLoading || !qaInput.trim()}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40"
+                >
+                  {qaLoading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Send className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              </form>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {FARMING_LESSONS.map((lesson) => {
+              const completed = completedLessonIds.includes(lesson.id);
+              return (
+                <button
+                  key={lesson.id}
+                  type="button"
+                  onClick={() => setOpenLessonId(lesson.id)}
+                  className="w-full rounded-2xl border border-gray-200 bg-white p-4 text-left transition hover:border-emerald-300"
+                >
+                  <div className="flex items-center justify-between text-[10px] font-bold uppercase text-emerald-700">
+                    <span>
+                      {lesson.week} · {lesson.mins}
+                    </span>
+                    {completed && (
+                      <span className="inline-flex items-center gap-1 text-emerald-600">
+                        <CheckCircle2 className="h-3 w-3" /> Done
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-1 text-sm font-bold text-gray-900">
+                    {lesson.title}
+                  </div>
+                  <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-gray-500">
+                    {lesson.content[lessonLang].summary}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        ))}
     </div>
   );
 }
