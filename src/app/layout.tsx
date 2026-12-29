@@ -34,8 +34,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={plusJakarta.variable}>
-      <body className="min-h-screen bg-white font-[family-name:var(--font-plus-jakarta)] text-gray-900 antialiased selection:bg-emerald-100 selection:text-emerald-900">
+    <html lang="en" className={`${plusJakarta.variable} h-full overflow-hidden`}>
+      <body className="h-full overflow-hidden overscroll-none bg-white font-[family-name:var(--font-plus-jakarta)] text-gray-900 antialiased selection:bg-emerald-100 selection:text-emerald-900">
         {children}
       </body>
     </html>

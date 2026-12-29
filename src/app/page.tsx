@@ -7,8 +7,6 @@ import {
   CalendarCheck,
   Camera,
   LogOut,
-  Mic,
-  Receipt,
   Sprout,
   Stethoscope,
   User,
@@ -71,7 +69,6 @@ export default function HomePage() {
     setMainTab,
     studioPhase,
     setStudioPhase,
-    setActiveModal,
     authUser,
   } = useFarmletStore();
 
@@ -101,7 +98,7 @@ export default function HomePage() {
     studioPhase === 'balcony';
 
   return (
-    <div className="flex h-[100dvh] flex-col overflow-hidden bg-white text-gray-900">
+    <div className="fixed inset-0 flex flex-col overflow-hidden bg-white text-gray-900">
       <SupabaseSessionSync />
 
       {/* Crisp Minimalist Light Header */}
@@ -157,38 +154,8 @@ export default function HomePage() {
           })}
         </nav>
 
-        {/* Right Actions: Quick Intake (post cold-start) + Auth Pill */}
+        {/* Right Actions: Auth Pill */}
         <div className="flex shrink-0 items-center gap-1.5">
-          {!isColdStart && (
-            <>
-              <button
-                type="button"
-                onClick={() => setActiveModal('voice')}
-                className="inline-flex h-8 items-center gap-1 rounded-full border border-gray-200 bg-white px-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50"
-                title="Voice Interview"
-              >
-                <Mic className="h-3.5 w-3.5 text-emerald-600" />
-                <span className="hidden sm:inline">Voice</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveModal('balcony')}
-                className="inline-flex h-8 items-center gap-1 rounded-full border border-gray-200 bg-white px-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50"
-                title="Rescan Balcony"
-              >
-                <Camera className="h-3.5 w-3.5 text-sky-600" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveModal('bill')}
-                className="inline-flex h-8 items-center gap-1 rounded-full border border-gray-200 bg-white px-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50"
-                title="Scan Bill"
-              >
-                <Receipt className="h-3.5 w-3.5 text-amber-600" />
-              </button>
-            </>
-          )}
-
           {authUser ? (
             <button
               type="button"
@@ -222,11 +189,11 @@ export default function HomePage() {
         {/* TAB 1: STUDIO */}
         {mainTab === 'studio' &&
           (isColdStart ? (
-            <div className="min-h-0 flex-1 overflow-y-auto bg-white">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain bg-white">
               <StudioColdStart />
             </div>
           ) : (
-            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain lg:flex-row lg:overflow-hidden">
               {/* 3D CAD / Photo viewport */}
               <section className="relative h-[340px] shrink-0 bg-[#f5f6f8] sm:h-[400px] lg:h-full lg:flex-1 lg:border-r lg:border-gray-200/80">
                 <div className="pointer-events-none absolute inset-x-0 top-3.5 z-30 flex justify-center">
@@ -301,14 +268,14 @@ export default function HomePage() {
 
         {/* TAB 2: CARROT COACH */}
         {mainTab === 'coach' && (
-          <div className="min-h-0 flex-1 overflow-y-auto bg-[#f5f6f8]/50">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain bg-[#f5f6f8]/50">
             <CarrotCoachPanel />
           </div>
         )}
 
         {/* TAB 3: DR. SPINACH */}
         {mainTab === 'doctor' && (
-          <div className="min-h-0 flex-1 overflow-y-auto bg-[#f5f6f8]/50">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain bg-[#f5f6f8]/50">
             <DrSpinachPanel />
           </div>
         )}

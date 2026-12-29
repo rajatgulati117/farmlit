@@ -1,21 +1,28 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
   Cpu,
   Droplets,
   IndianRupee,
+  Leaf,
   Loader2,
   Lock,
   Sparkles,
   Volume2,
 } from 'lucide-react';
-import { NEVER_PAYS_BACK_WEEKS } from '@/planner';
+import { compareSavings, type PlannedFarmlet } from '@/planner';
 import { useFarmletStore } from '@/store/useFarmletStore';
 import { playSpeech, stopSpeaking } from '@/lib/clientMedia';
+import {
+  formatAnnualSavingsRange,
+  formatMonthlySavingsRange,
+  formatPaybackRange,
+} from '@/lib/formatSavings';
 import { AskAiRedesignBar } from '@/components/studio/AskAiRedesignBar';
+import { AskAboutPlanBox } from '@/components/studio/AskAboutPlanBox';
 
 export function PlansPanel() {
   const {
@@ -23,6 +30,7 @@ export function PlansPanel() {
     selectedPlanId,
     setSelectedPlanId,
     household,
+    crops,
     designMessage,
     lockCurrentPlan,
   } = useFarmletStore();
@@ -30,8 +38,24 @@ export function PlansPanel() {
   const [isLoadingAdvice, setIsLoadingAdvice] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
 
+  const plannedList = plans as PlannedFarmlet[];
   const selectedPlan =
-    plans.find((p) => p.id === selectedPlanId) ?? plans[0];
+    plannedList.find((p) => p.id === selectedPlanId) ?? plannedList[0];
+
+  const comparison = useMemo(() => {
+    try {
+      return plannedList.length > 0 ? compareSavings(plannedList) : null;
+    } catch {
+      return null;
+    }
+  }, [plannedList]);
+
+  const fullyPlantedWeek = useMemo(() => {
+    const batches = selectedPlan?.sowingPlan;
+    if (!Array.isArray(batches) || batches.length === 0) return null;
+    const maxMoveInDay = Math.max(...batches.map((b) => b.moveInDay ?? 0));
+    return maxMoveInDay > 0 ? Math.max(1, Math.ceil(maxMoveInDay / 7)) : null;
+  }, [selectedPlan]);
 
   const handleHearAdvice = async () => {
     if (isSpeaking) {
@@ -68,7 +92,7 @@ export function PlansPanel() {
             {plans.length} Tailored Farmlet {plans.length === 1 ? 'Plan' : 'Plans'}
           </h2>
           <p className="mt-0.5 text-xs text-gray-500">
-            Compare plans, tweak with Ask AI, then lock in to unlock Carrot Coach
+            Compare plans, ask questions, or tweak with Ask AI before locking in
           </p>
         </div>
 
@@ -104,6 +128,68 @@ export function PlansPanel() {
         </div>
       )}
 
+      {/* Two Side-by-Side Comparison Cards: Fullest vs. Best Saver */}
+      {comparison && (
+        <div className="space-y-2">
+          <div
+            className={`grid gap-2.5 ${
+              comparison.saver ? 'grid-cols-2' : 'grid-cols-1'
+            }`}
+          >
+            {[
+              { tag: 'Fullest Balcony', item: comparison.fullest },
+              ...(comparison.saver
+                ? [{ tag: 'Best ₹ Saver', item: comparison.saver }]
+                : []),
+            ].map(({ tag, item }) => {
+              const active = item.id === selectedPlanId;
+              const monthly = formatMonthlySavingsRange(item);
+              const plants =
+                item.space?.plants ??
+                item.structures.reduce((s, st) => s + st.podCount, 0);
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setSelectedPlanId(item.id)}
+                  className={`flex flex-col justify-between rounded-2xl border p-3 text-left transition tabular-nums ${
+                    active
+                      ? 'border-emerald-600 bg-emerald-50/40 ring-1 ring-emerald-600/20'
+                      : 'border-gray-200 bg-white hover:border-gray-300'
+                  }`}
+                >
+                  <div>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                      {tag}
+                    </div>
+                    <div className="mt-0.5 text-xs font-bold text-gray-900">
+                      {plants} plants · ₹
+                      {item.economics.setupCostInr.toLocaleString('en-IN')}
+                    </div>
+                  </div>
+                  <div
+                    className={`mt-2 text-[11px] font-semibold leading-snug ${
+                      monthly.tone === 'negative'
+                        ? 'text-rose-600'
+                        : monthly.tone === 'mixed'
+                          ? 'text-amber-800'
+                          : 'text-emerald-700'
+                    }`}
+                  >
+                    {monthly.text}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+          {comparison.note && (
+            <p className="px-1 text-[11px] leading-relaxed text-gray-500">
+              {comparison.note}
+            </p>
+          )}
+        </div>
+      )}
+
       {plans.length === 0 ? (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs leading-relaxed text-amber-800">
           No hydroponic plans fit your current constraints. Try adjusting your
@@ -112,14 +198,14 @@ export function PlansPanel() {
       ) : (
         <>
           <div className="space-y-3">
-            {plans.map((plan, idx) => {
+            {plannedList.map((plan, idx) => {
               const isSelected = plan.id === selectedPlanId;
-              const totalPods = plan.structures.reduce(
-                (sum, s) => sum + s.podCount,
-                0
-              );
-              const neverPaysBack =
-                plan.economics.paybackWeeks >= NEVER_PAYS_BACK_WEEKS;
+              const totalPods =
+                plan.space?.plants ??
+                plan.structures.reduce((sum, s) => sum + s.podCount, 0);
+              const monthly = formatMonthlySavingsRange(plan);
+              const annual = formatAnnualSavingsRange(plan);
+              const paybackText = formatPaybackRange(plan);
 
               return (
                 <button
@@ -164,29 +250,26 @@ export function PlansPanel() {
                     </div>
                     <div>
                       <div className="text-[10px] font-medium text-gray-500">
-                        Net Savings/mo
+                        Est. Net/mo
                       </div>
                       <div
-                        className={`mt-0.5 text-sm font-semibold ${
-                          plan.economics.monthlyNetSavingsInr >= 0
-                            ? 'text-emerald-600'
-                            : 'text-rose-600'
+                        className={`mt-0.5 text-xs font-bold leading-snug ${
+                          monthly.tone === 'negative'
+                            ? 'text-rose-600'
+                            : monthly.tone === 'mixed'
+                              ? 'text-amber-800'
+                              : 'text-emerald-600'
                         }`}
                       >
-                        {plan.economics.monthlyNetSavingsInr >= 0 ? '+' : ''}₹
-                        {plan.economics.monthlyNetSavingsInr.toLocaleString(
-                          'en-IN'
-                        )}
+                        {monthly.text}
                       </div>
                     </div>
                     <div>
                       <div className="text-[10px] font-medium text-gray-500">
                         Payback
                       </div>
-                      <div className="mt-0.5 text-sm font-semibold text-sky-700">
-                        {neverPaysBack
-                          ? 'N/A'
-                          : `${plan.economics.paybackWeeks} wks`}
+                      <div className="mt-0.5 text-xs font-semibold leading-snug text-sky-700">
+                        {paybackText}
                       </div>
                     </div>
                   </div>
@@ -194,7 +277,7 @@ export function PlansPanel() {
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-gray-600 tabular-nums">
                     <span className="inline-flex items-center gap-1">
                       <Droplets className="h-3.5 w-3.5 text-sky-600" />
-                      {totalPods} pods
+                      {totalPods} plants
                     </span>
                     <span className="inline-flex items-center gap-1">
                       <Cpu className="h-3.5 w-3.5 text-emerald-600" />
@@ -202,10 +285,7 @@ export function PlansPanel() {
                     </span>
                     <span className="inline-flex items-center gap-0.5 font-semibold text-emerald-700">
                       <IndianRupee className="h-3 w-3" />
-                      {plan.economics.annualNetSavingsInr.toLocaleString(
-                        'en-IN'
-                      )}
-                      /yr
+                      {annual.text}
                     </span>
                   </div>
 
@@ -225,14 +305,70 @@ export function PlansPanel() {
           </div>
 
           {selectedPlan && (
-            <button
-              type="button"
-              onClick={lockCurrentPlan}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 active:scale-[0.99]"
-            >
-              <Lock className="h-4 w-4" />
-              Lock In &ldquo;{selectedPlan.title}&rdquo; &amp; Start Setup
-            </button>
+            <>
+              {fullyPlantedWeek && (
+                <div className="rounded-xl border border-gray-200 bg-white px-3.5 py-2 text-[11px] text-gray-500">
+                  3D view is shown fully planted (reached from{' '}
+                  <strong className="text-gray-800">
+                    Week {fullyPlantedWeek}
+                  </strong>{' '}
+                  via staggered weekly sowing).
+                </div>
+              )}
+
+              {/* Why These Crops (safely handles missing cropReasons or source) */}
+              {Array.isArray(selectedPlan.cropReasons) &&
+                selectedPlan.cropReasons.length > 0 && (
+                  <div className="rounded-2xl border border-gray-200 bg-white p-4 space-y-3">
+                    <div className="inline-flex items-center gap-1.5 text-xs font-bold text-gray-900">
+                      <Leaf className="h-3.5 w-3.5 text-emerald-600" />
+                      Why These Crops
+                    </div>
+                    <div className="divide-y divide-gray-100">
+                      {selectedPlan.cropReasons.map((cr, idx) => {
+                        const cropName =
+                          crops[cr.cropId]?.name ?? cr.cropId;
+                        return (
+                          <div
+                            key={`${cr.cropId}-${idx}`}
+                            className="py-2.5 text-xs first:pt-0 last:pb-0"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-gray-900">
+                                {cropName}
+                              </span>
+                              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 tabular-nums">
+                                {cr.plants}{' '}
+                                {cr.plants === 1 ? 'plant' : 'plants'}
+                              </span>
+                            </div>
+                            <p className="mt-1 leading-relaxed text-gray-600">
+                              {cr.reason}
+                            </p>
+                            {cr.source && (
+                              <div className="mt-1 text-[10px] text-gray-400">
+                                Feed range checked against: {cr.source}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+              {/* Ask About This Plan (GLM 5.3 + verified numbers + sign-in + rate limit) */}
+              <AskAboutPlanBox plan={selectedPlan} />
+
+              <button
+                type="button"
+                onClick={lockCurrentPlan}
+                className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 active:scale-[0.99]"
+              >
+                <Lock className="h-4 w-4" />
+                Lock In &ldquo;{selectedPlan.title}&rdquo; &amp; Start Setup
+              </button>
+            </>
           )}
         </>
       )}

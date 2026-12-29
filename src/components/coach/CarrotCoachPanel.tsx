@@ -1,11 +1,13 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Circle,
   Clock,
   Globe,
@@ -13,9 +15,11 @@ import {
   Send,
   Volume2,
 } from 'lucide-react';
-import type { LanguagePreference } from '@/types/contracts';
+import type { CareTask, LanguagePreference } from '@/types/contracts';
+import type { PlannedFarmlet } from '@/planner';
 import { useFarmletStore } from '@/store/useFarmletStore';
 import { playSpeech, stopSpeaking } from '@/lib/clientMedia';
+import { formatMonthlySavingsRange } from '@/lib/formatSavings';
 import { BomChecklist } from '@/components/dashboard/BomChecklist';
 
 type CoachSection = 'journey' | 'setup' | 'farming';
@@ -83,44 +87,44 @@ const FARMING_LESSONS: FarmingLesson[] = [
     id: 'lesson-cut-and-come-again',
     week: 'Week 3–4',
     mins: '2 min',
-    title: 'Cut-and-Come-Again Harvesting (3× More Yield)',
+    title: 'Smart Harvesting: Palak vs. Dhaniya',
     content: {
       en: {
         summary:
-          'Never pull the whole Palak or Dhaniya plant out! Snip only the outer leaves and the same pod keeps producing for 8–10 weeks.',
+          'Never uproot Palak — snip only the outer leaves so it keeps regrowing for weeks. Dhaniya (coriander), however, is harvested whole and resown in staggered weekly batches.',
         bullets: [
-          'Always leave the tiny center crown leaves untouched — that is the growth engine.',
+          'Palak & Pudina: always leave the small center crown leaves untouched so new shoots keep coming.',
+          'Dhaniya, Methi & Lettuce: harvest the whole bunch cleanly and drop a fresh seed plug on harvest day.',
           'Harvest early in the morning when leaves are crisp and full of flavor.',
-          'Snip Pudina right above a leaf node so two new branches shoot out.',
         ],
         voiceScript:
-          'Never pull out the whole palak or dhaniya plant. Snip only the outer leaves in the morning and leave the small center leaves untouched so the pod keeps regrowing for eight to ten weeks.',
+          'Never uproot your palak plant — snip only the outer leaves in the morning and leave the small center leaves untouched so it keeps regrowing. Dhaniya is harvested whole, and you simply sow a fresh plug on harvest day.',
       },
       hinglish: {
         summary:
-          'Palak ya Dhaniya ko kabhi jad se mat ukhaadein! Sirf bahar ke bade patte kaatein aur wahi pod 8–10 hafte tak sabzi deta rahega.',
+          'Palak ko kabhi jad se mat ukhaadein — sirf bahar ke bade patte kaatein taaki wahi pod hafton tak regrow karta rahe. Dhaniya poora ek saath harvest hota hai aur har hafte naye batch mein boya jaata hai.',
         bullets: [
-          'Beech ke chhote naye patte hamesha chhod dein — wahi se naya growth aata hai.',
+          'Palak aur Pudina: beech ke chhote naye patte hamesha chhod dein — wahi se naya growth aata hai.',
+          'Dhaniya, Methi aur Lettuce: poora plant saaf harvest karein aur usi din naya seed plug laga dein.',
           'Subah jaldi harvest karein jab patte sabse fresh aur crispy hote hain.',
-          'Pudina ko leaf-node ke theek upar se kaatein taaki 2 nayi branches niklein.',
         ],
         voiceScript:
-          'Palak aur dhaniya ko kabhi jad se mat ukhaadein. Sirf bahar ke bade patte subah kaatein aur beech ke chhote patte chhod dein, taaki wahi pod aath se das hafte tak harvest deta rahe.',
+          'Palak ko kabhi jad se mat ukhaadein, sirf bahar ke patte subah kaatein taaki naye patte aate rahein. Dhaniya poora harvest hota hai aur harvest ke din naya seed plug laga dein.',
       },
       hi: {
         summary:
-          'पालक या धनिया को कभी जड़ से न उखाड़ें! केवल बाहरी बड़े पत्ते काटें, जिससे एक ही पॉड 8–10 सप्ताह तक उपज देता रहेगा।',
+          'पालक को कभी जड़ से न उखाड़ें — केवल बाहरी बड़े पत्ते काटें ताकि वही पौधा हफ़्तों तक दोबारा उगता रहे। धनिया पूरा एक साथ काटा जाता है और हर हफ़्ते नए बैच में बोया जाता है।',
         bullets: [
-          'बीच के छोटे नए पत्ते हमेशा छोड़ दें।',
+          'पालक और पुदीना: बीच के छोटे नए पत्ते हमेशा छोड़ दें।',
+          'धनिया, मेथी और लेट्यूस: पूरा पौधा काटकर उसी दिन नया बीज प्लग लगाएँ।',
           'सुबह जल्दी कटाई करें जब पत्ते सबसे ताज़ा होते हैं।',
-          'पुदीना को गांठ के ठीक ऊपर से काटें ताकि दो नई टहनियाँ निकलें।',
         ],
         voiceScript:
-          'पालक या धनिया को जड़ से न उखाड़ें। सुबह केवल बाहरी बड़े पत्ते काटें और बीच के छोटे पत्ते छोड़ दें।',
+          'पालक को जड़ से न उखाड़ें, केवल बाहरी बड़े पत्ते काटें। धनिया पूरा एक साथ काटा जाता है और कटाई के दिन नया बीज लगाया जाता है।',
       },
     },
     sampleQuestions: [
-      'When is my very first harvest ready?',
+      'Why is dhaniya harvested whole instead of leaf by leaf?',
       'Do I need special pruning scissors?',
     ],
   },
@@ -182,6 +186,7 @@ export function CarrotCoachPanel() {
     completedLessonIds,
     toggleLessonCompleted,
     household,
+    crops,
     setMainTab,
   } = useFarmletStore();
 
@@ -194,10 +199,62 @@ export function CarrotCoachPanel() {
   const [qaInput, setQaInput] = useState('');
   const [qaLoading, setQaLoading] = useState(false);
   const [qaAnswer, setQaAnswer] = useState<string | null>(null);
+  const [userExpandedWeek, setUserExpandedWeek] = useState<number | null>(null);
 
   const activePlanId = lockedPlanId ?? selectedPlanId;
-  const plan = plans.find((p) => p.id === activePlanId) ?? plans[0];
+  const plan = (plans.find((p) => p.id === activePlanId) ??
+    plans[0]) as PlannedFarmlet | undefined;
   const schedule = careSchedules[activePlanId];
+
+  // Group schedule tasks by week for clean collapsible accordions
+  const weekGroups = useMemo(() => {
+    if (!schedule) return [] as { week: number; tasks: CareTask[] }[];
+    const map = new Map<number, CareTask[]>();
+    for (const task of schedule.tasks) {
+      const list = map.get(task.week) ?? [];
+      list.push(task);
+      map.set(task.week, list);
+    }
+    return Array.from(map.entries())
+      .sort((a, b) => a[0] - b[0])
+      .map(([week, tasks]) => ({ week, tasks }));
+  }, [schedule]);
+
+  // Default open week = first week that still has an incomplete task
+  const defaultOpenWeek = useMemo(() => {
+    const firstOpen = weekGroups.find((g) =>
+      g.tasks.some((t) => !completedTaskIds.includes(t.id))
+    );
+    return firstOpen?.week ?? weekGroups[0]?.week ?? 1;
+  }, [weekGroups, completedTaskIds]);
+
+  const activeOpenWeek = userExpandedWeek ?? defaultOpenWeek;
+
+  // Dynamic journey milestones built from plan.sowingPlan (safe if missing)
+  const sowingSummary = useMemo(() => {
+    const batches = plan?.sowingPlan;
+    if (!Array.isArray(batches) || batches.length === 0) return null;
+    const sowWeeks = [...new Set(batches.map((b) => b.week))].sort((a, b) => a - b);
+    const firstHarvestWeek = Math.max(
+      1,
+      Math.ceil(Math.min(...batches.map((b) => b.firstHarvestDay)) / 7)
+    );
+    const fullPlantedWeek = Math.max(
+      1,
+      Math.ceil(Math.max(...batches.map((b) => b.moveInDay)) / 7)
+    );
+    const cropNames = [...new Set(batches.map((b) => b.cropId))]
+      .map((id) => crops[id]?.name.split(' (')[0] ?? id)
+      .slice(0, 5);
+    return {
+      firstSowWeek: sowWeeks[0] ?? 1,
+      lastSowWeek: sowWeeks[sowWeeks.length - 1] ?? 1,
+      batchCount: batches.length,
+      firstHarvestWeek,
+      fullPlantedWeek,
+      cropNames,
+    };
+  }, [plan, crops]);
 
   // Gate until a plan is locked in Studio
   if (!lockedPlanId) {
@@ -278,6 +335,8 @@ export function CarrotCoachPanel() {
       : 0;
 
   const openLesson = FARMING_LESSONS.find((l) => l.id === openLessonId) ?? null;
+  const totalWeeks = schedule?.totalWeeks ?? 8;
+  const monthlySavings = plan ? formatMonthlySavingsRange(plan) : null;
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-4 space-y-4">
@@ -311,7 +370,7 @@ export function CarrotCoachPanel() {
         ))}
       </div>
 
-      {/* SECTION 1: JOURNEY OVERVIEW */}
+      {/* SECTION 1: JOURNEY OVERVIEW (Dynamic from sowingPlan & schedule.totalWeeks) */}
       {section === 'journey' && (
         <div className="space-y-4">
           <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 tabular-nums">
@@ -326,174 +385,233 @@ export function CarrotCoachPanel() {
               />
             </div>
             <div className="mt-2 text-[11px] text-emerald-800/80">
-              Setup: {doneSetupSteps}/{totalSetupSteps} steps · Farming:{' '}
+              Tasks: {doneSetupSteps}/{totalSetupSteps} done · Farming:{' '}
               {doneLessons}/{FARMING_LESSONS.length} lessons
             </div>
           </div>
 
           <div>
             <h2 className="text-lg font-extrabold tracking-tight text-gray-900">
-              What to Expect (Weeks 1–8)
+              What to Expect (Weeks 1–{totalWeeks})
             </h2>
             <p className="mt-0.5 text-xs text-gray-500">
-              Your clear roadmap from day-one setup to harvesting fresh balcony
-              sabzi every week.
+              Built directly from your plan&apos;s staggered sowing schedule so
+              you harvest steadily every week.
             </p>
           </div>
 
           <div className="space-y-3">
             <div className="rounded-2xl border border-emerald-600 bg-white p-4 ring-1 ring-emerald-600/15">
               <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
-                Week 1 · Setup &amp; First Sow
+                Week 1 · Hardware &amp; First Sow
               </div>
               <div className="mt-1 text-sm font-bold text-gray-900">
-                Part 1: Hardware BOM &amp; Assembly
+                Part 1: BOM Checklist &amp; Setup
               </div>
               <p className="mt-1 text-xs leading-relaxed text-gray-500">
                 Gather your hardware parts (₹
                 {plan?.economics.setupCostInr.toLocaleString('en-IN')} est.),
-                assemble your system, mix Hydro A+B nutrients, and sow starter
-                plugs.
+                assemble your system, mix Hydro A+B nutrients, and sow your
+                first batch.
               </p>
               <button
                 type="button"
                 onClick={() => setSection('setup')}
                 className="mt-3 inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
               >
-                Open Setup Guide
+                Open Setup &amp; Weekly Tasks
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
             </div>
 
             <div className="rounded-2xl border border-gray-200 bg-white p-4">
               <div className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
-                Weeks 2–3 · Sprouts
+                {sowingSummary
+                  ? `Weeks ${sowingSummary.firstSowWeek}–${sowingSummary.lastSowWeek} · Staggered Sowing`
+                  : 'Weeks 2–3 · Sprouts'}
               </div>
               <div className="mt-1 text-sm font-bold text-gray-900">
-                Green Shoots &amp; 5-Min Sunday pH Check
+                {sowingSummary
+                  ? `${sowingSummary.batchCount} Staggered Batches (${sowingSummary.cropNames.join(', ')})`
+                  : 'Green Shoots & 5-Min Sunday pH Check'}
               </div>
               <p className="mt-1 text-xs leading-relaxed text-gray-500">
-                First sprouts pop through cocopeat plugs. Only 5 minutes every
-                Sunday to dip a pH strip and top up water.
+                {sowingSummary
+                  ? `You sow small weekly batches instead of all at once — all slots fill by Week ${sowingSummary.fullPlantedWeek}, avoiding gluts.`
+                  : 'First sprouts pop through cocopeat plugs. Only 5 minutes every Sunday to dip a pH strip and top up water.'}
               </p>
             </div>
 
             <div className="rounded-2xl border border-gray-200 bg-white p-4">
               <div className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
-                Weeks 4–5 · First Harvest
+                {sowingSummary
+                  ? `Week ${sowingSummary.firstHarvestWeek} · First Harvest`
+                  : 'Weeks 4–5 · First Harvest'}
               </div>
               <div className="mt-1 text-sm font-bold text-gray-900">
-                Snip Your First Dhaniya, Pudina &amp; Palak
+                {sowingSummary
+                  ? `First Fresh Harvest (${sowingSummary.cropNames.slice(0, 3).join(', ')})`
+                  : 'Snip Your First Fresh Greens'}
               </div>
               <p className="mt-1 text-xs leading-relaxed text-gray-500">
-                Use Cut-and-Come-Again harvesting so each pod keeps regrowing
-                week after week.
+                Harvest outer Palak leaves for repeat cuts, and harvest whole
+                Dhaniya/Methi bunches before dropping fresh seed plugs.
               </p>
             </div>
 
             <div className="rounded-2xl border border-gray-200 bg-white p-4">
               <div className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
-                Weeks 6–8+ · Auto-Pilot
+                Week {Math.min(totalWeeks, (sowingSummary?.fullPlantedWeek ?? 5) + 1)}–
+                {totalWeeks}+ · Savings Rhythm
               </div>
               <div className="mt-1 text-sm font-bold text-gray-900">
-                Steady ₹
-                {Math.max(
-                  0,
-                  plan?.economics.monthlyNetSavingsInr ?? 0
-                ).toLocaleString('en-IN')}
-                /mo Savings Rhythm
+                Est. {monthlySavings ? monthlySavings.text : 'Steady Monthly Savings'}
               </div>
               <p className="mt-1 text-xs leading-relaxed text-gray-500">
-                Your balcony runs on timer autopilot. Use Dr. Spinach anytime a
-                leaf looks unusual.
+                Your balcony hits steady weekly harvest rhythm. Use Dr. Spinach
+                anytime a leaf looks unusual.
               </p>
             </div>
           </div>
         </div>
       )}
 
-      {/* SECTION 2: SETUP + BOM */}
+      {/* SECTION 2: SETUP + BOM + WEEKLY COLLAPSIBLE TASK ACCORDIONS */}
       {section === 'setup' && (
         <div className="space-y-6">
           <BomChecklist />
 
-          {schedule && (
+          {weekGroups.length > 0 && (
             <div className="space-y-3">
               <div>
                 <h3 className="text-base font-bold tracking-tight text-gray-900">
-                  Step-by-Step Setup &amp; Care Tasks
+                  Weekly Setup, Sowing &amp; Harvest Schedule ({totalWeeks} Weeks)
                 </h3>
                 <p className="text-xs text-gray-500">
-                  Tap any voice guide to hear instructions via Sarvam Bulbul
+                  Grouped by week so you only focus on what&apos;s due right now
                 </p>
               </div>
 
-              {schedule.tasks.map((task) => {
-                const done = completedTaskIds.includes(task.id);
-                const isSpeaking = speakingId === task.id;
+              {weekGroups.map(({ week, tasks }) => {
+                const isOpen = activeOpenWeek === week;
+                const doneCount = tasks.filter((t) =>
+                  completedTaskIds.includes(t.id)
+                ).length;
+                const allDone = doneCount === tasks.length;
+
                 return (
                   <div
-                    key={task.id}
-                    className={`rounded-2xl border p-4 transition ${
-                      done
-                        ? 'border-emerald-200 bg-emerald-50/40'
-                        : 'border-gray-200 bg-white'
+                    key={week}
+                    className={`overflow-hidden rounded-2xl border bg-white transition ${
+                      isOpen ? 'border-emerald-300' : 'border-gray-200'
                     }`}
                   >
-                    <div className="flex items-start gap-3">
-                      <button
-                        type="button"
-                        onClick={() => toggleTaskCompleted(task.id)}
-                        className="mt-0.5 shrink-0"
-                        aria-label={`Mark ${task.title} complete`}
-                      >
-                        {done ? (
-                          <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setUserExpandedWeek(isOpen ? -1 : week)
+                      }
+                      className="flex min-h-[52px] w-full items-center justify-between gap-2 px-4 py-3 text-left hover:bg-[#f5f6f8]/60"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        {isOpen ? (
+                          <ChevronDown className="h-4 w-4 text-emerald-600" />
                         ) : (
-                          <Circle className="h-5 w-5 text-gray-300" />
+                          <ChevronRight className="h-4 w-4 text-gray-400" />
                         )}
-                      </button>
-
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold uppercase text-emerald-700">
-                            Week {task.week} · Day {task.day}
+                        <span className="text-sm font-bold text-gray-900">
+                          Week {week}
+                        </span>
+                        {week === defaultOpenWeek && !allDone && (
+                          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                            Current
                           </span>
-                          <span className="inline-flex items-center gap-1 text-[11px] text-gray-400 tabular-nums">
-                            <Clock className="h-3 w-3" />
-                            {task.estimatedMinutes}m
-                          </span>
-                        </div>
-                        <div
-                          className={`mt-1.5 text-sm font-semibold ${
-                            done ? 'line-through text-gray-400' : 'text-gray-900'
-                          }`}
-                        >
-                          {task.title}
-                        </div>
-                        <p className="mt-1 text-xs leading-relaxed text-gray-600">
-                          {task.instructions}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handlePlayVoice(
-                              task.id,
-                              task.voiceScript,
-                              household.preferredLanguage
-                            )
-                          }
-                          className={`mt-2.5 inline-flex min-h-[34px] items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition ${
-                            isSpeaking
-                              ? 'border-amber-300 bg-amber-50 text-amber-800'
-                              : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                          }`}
-                        >
-                          <Volume2 className="h-3.5 w-3.5" />
-                          {isSpeaking ? 'Stop Voice Guide' : 'Play Voice Guide'}
-                        </button>
+                        )}
                       </div>
-                    </div>
+                      <span
+                        className={`text-xs font-semibold tabular-nums ${
+                          allDone ? 'text-emerald-600' : 'text-gray-400'
+                        }`}
+                      >
+                        {doneCount}/{tasks.length} done
+                      </span>
+                    </button>
+
+                    {isOpen && (
+                      <div className="space-y-2.5 border-t border-gray-100 bg-[#f5f6f8]/40 p-3">
+                        {tasks.map((task) => {
+                          const done = completedTaskIds.includes(task.id);
+                          const isSpeaking = speakingId === task.id;
+                          return (
+                            <div
+                              key={task.id}
+                              className={`rounded-xl border p-3.5 transition ${
+                                done
+                                  ? 'border-emerald-200 bg-emerald-50/40'
+                                  : 'border-gray-200 bg-white'
+                              }`}
+                            >
+                              <div className="flex items-start gap-3">
+                                <button
+                                  type="button"
+                                  onClick={() => toggleTaskCompleted(task.id)}
+                                  className="mt-0.5 shrink-0"
+                                  aria-label={`Mark ${task.title} complete`}
+                                >
+                                  {done ? (
+                                    <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                                  ) : (
+                                    <Circle className="h-5 w-5 text-gray-300" />
+                                  )}
+                                </button>
+
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-700">
+                                      Day {task.day}
+                                    </span>
+                                    <span className="inline-flex items-center gap-1 text-[11px] text-gray-400 tabular-nums">
+                                      <Clock className="h-3 w-3" />
+                                      {task.estimatedMinutes}m
+                                    </span>
+                                  </div>
+                                  <div
+                                    className={`mt-1.5 text-xs font-bold ${
+                                      done
+                                        ? 'line-through text-gray-400'
+                                        : 'text-gray-900'
+                                    }`}
+                                  >
+                                    {task.title}
+                                  </div>
+                                  <p className="mt-1 text-xs leading-relaxed text-gray-600">
+                                    {task.instructions}
+                                  </p>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handlePlayVoice(
+                                        task.id,
+                                        task.voiceScript,
+                                        household.preferredLanguage
+                                      )
+                                    }
+                                    className={`mt-2 inline-flex min-h-[32px] items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition ${
+                                      isSpeaking
+                                        ? 'border-amber-300 bg-amber-50 text-amber-800'
+                                        : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                                    }`}
+                                  >
+                                    <Volume2 className="h-3.5 w-3.5" />
+                                    {isSpeaking ? 'Stop Audio' : 'Play Voice Guide'}
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -646,7 +764,12 @@ export function CarrotCoachPanel() {
                   : 'Listen to Lesson (Sarvam Bulbul)'}
               </div>
               <div className="text-[11px] text-gray-500">
-                Spoken in {lessonLang === 'hi' ? 'Hindi' : lessonLang === 'en' ? 'English' : 'Hinglish'}
+                Spoken in{' '}
+                {lessonLang === 'hi'
+                  ? 'Hindi'
+                  : lessonLang === 'en'
+                    ? 'English'
+                    : 'Hinglish'}
               </div>
             </div>
           </div>

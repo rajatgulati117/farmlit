@@ -8,8 +8,12 @@ import {
   Sparkles,
   TrendingUp,
 } from 'lucide-react';
-import { NEVER_PAYS_BACK_WEEKS } from '@/planner';
 import { useFarmletStore } from '@/store/useFarmletStore';
+import {
+  formatAnnualSavingsRange,
+  formatMonthlySavingsRange,
+  formatPaybackRange,
+} from '@/lib/formatSavings';
 
 export function LockedStudioHome() {
   const {
@@ -29,7 +33,10 @@ export function LockedStudioHome() {
   if (!plan) return null;
 
   const { economics } = plan;
-  const neverPaysBack = economics.paybackWeeks >= NEVER_PAYS_BACK_WEEKS;
+  const monthlyRange = formatMonthlySavingsRange(plan);
+  const annualRange = formatAnnualSavingsRange(plan);
+  const paybackText = formatPaybackRange(plan);
+
   const schedule = careSchedules[plan.id];
   const totalTasks = schedule?.tasks.length ?? 0;
   const doneTasks = schedule
@@ -70,12 +77,17 @@ export function LockedStudioHome() {
             <TrendingUp className="h-3.5 w-3.5" />
             Est. Monthly Savings
           </div>
-          <div className="mt-1 text-2xl font-extrabold text-emerald-900">
-            {economics.monthlyNetSavingsInr >= 0 ? '+' : ''}₹
-            {economics.monthlyNetSavingsInr.toLocaleString('en-IN')}
+          <div
+            className={`mt-1 text-base font-extrabold leading-snug ${
+              monthlyRange.tone === 'negative'
+                ? 'text-rose-700'
+                : 'text-emerald-900'
+            }`}
+          >
+            {monthlyRange.text}
           </div>
           <div className="mt-0.5 text-[10px] text-emerald-700/80">
-            ₹{economics.annualNetSavingsInr.toLocaleString('en-IN')}/year net
+            {annualRange.text}
           </div>
         </div>
 
@@ -84,8 +96,8 @@ export function LockedStudioHome() {
             <Calendar className="h-3.5 w-3.5 text-sky-600" />
             Payback Target
           </div>
-          <div className="mt-1 text-2xl font-extrabold text-gray-900">
-            {neverPaysBack ? 'N/A' : `${economics.paybackWeeks} wks`}
+          <div className="mt-1 text-base font-extrabold leading-snug text-gray-900">
+            {paybackText}
           </div>
           <div className="mt-0.5 text-[10px] text-gray-500">
             Setup ₹{economics.setupCostInr.toLocaleString('en-IN')}

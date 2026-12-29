@@ -443,3 +443,15 @@ return NextResponse.json({ constraints, design: designFarmlet(balcony, household
 - **UI (`src/components/coach/DrSpinachPanel.tsx`, `src/types/contracts.ts`, `src/lib/supabase/persistence.ts`):**
   - Added 1-tap leaf location clue (`Bottom / Older`, `New Top`, `Whole Plant`, `Not Sure`), visual markers spotted, RAG protocol citation, clarifying question banner, follow-up reminder, and 👍/👎 history rating persisted to Supabase.
 - **Verification:** `npm run typecheck` passed with zero errors; zero edits to `src/components/three/`, `src/planner/`, `src/vision/`, or `src/lib/sarvam.ts`.
+
+## [2026-12-29 18:36 IST] Antigravity — Final Pre-Submission Integration (Savings Range, 2 Comparison Cards, Why These Crops, Weekly Coach Accordions & GLM 5.3 Plan Q&A)
+- **Savings Range (`src/lib/formatSavings.ts`, `PlansPanel.tsx`, `RoiTracker.tsx`, `LockedStudioHome.tsx`, `CarrotCoachPanel.tsx`):**
+  - Displays honest `savingsRange` (`₹X to ₹Y/mo`, mixed loss/saving wording, `"may not pay back"`, and `"Nutrients & seeds (electricity free)"` in `RoiTracker.tsx`), safely falling back to `economics` on legacy cached plans.
+- **Fullest vs. Best Saver Cards & Why These Crops (`src/components/dashboard/PlansPanel.tsx`):**
+  - Added equal-width `compareSavings(plans)` cards (`Fullest Balcony` vs. `Best ₹ Saver`) + comparison note above the plan list, staggered-sowing `"3D view shown fully planted, from Week N"` note, and **"Why These Crops"** list safely handling missing `cropReasons` or `source`.
+- **Carrot Coach (`src/components/coach/CarrotCoachPanel.tsx`):**
+  - Grouped weekly tasks into collapsible Week accordions (auto-opening the first incomplete week), built the "What to Expect (Weeks 1–N)" cards dynamically from `plan.sowingPlan` and `schedule.totalWeeks`, and corrected the harvesting lesson so **only Palak/Pudina** say never to uproot while **Dhaniya** is harvested whole and resown weekly.
+- **GLM 5.3 Plan Q&A (`src/app/api/plan/ask/route.ts`, `src/components/studio/AskAboutPlanBox.tsx`):**
+  - Added Node-runtime `POST /api/plan/ask` calling `askAboutPlan()` with Supabase Bearer token authentication and a 20 questions/hour per-user rate limit.
+  - Added **"Ask About This Plan"** box under the chosen plan (sending last 3 Q&As as `before`, Bulbul playback, and a 1-tap **"Ask AI to Redesign"** button when `kind === 'change_request'`).
+- **Mobile Polish Included:** Committed the 4 mobile polish fixes (`globals.css`, `layout.tsx`, `page.tsx`, `StudioColdStart.tsx`). Did NOT connect `designFarmletWithAi` (withdrawn).

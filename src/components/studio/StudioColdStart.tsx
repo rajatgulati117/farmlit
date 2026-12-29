@@ -76,29 +76,6 @@ export function StudioColdStart() {
     }
   };
 
-  const handleMagicLink = async () => {
-    const supabase = getSupabaseBrowserClient();
-    if (!supabase || !email.trim()) {
-      setAuthError('Enter your email address first.');
-      return;
-    }
-    setAuthLoading(true);
-    setAuthError(null);
-    setAuthInfo(null);
-    try {
-      const { error } = await supabase.auth.signInWithOtp({
-        email: email.trim(),
-        options: { emailRedirectTo: window.location.origin },
-      });
-      if (error) throw error;
-      setAuthInfo('Magic sign-in link sent! Open it from your inbox to continue.');
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Could not send link.');
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
   // Phase 1: Welcome Screen (zero CAD shown upfront!)
   if (studioPhase === 'welcome') {
     return (
@@ -409,15 +386,6 @@ export function StudioColdStart() {
               : 'Sign In & Continue'}
           </button>
         </form>
-
-        <button
-          type="button"
-          disabled={authLoading}
-          onClick={() => void handleMagicLink()}
-          className="mt-2.5 flex min-h-[42px] w-full items-center justify-center rounded-xl border border-gray-200 bg-white px-4 py-2 text-xs font-semibold text-gray-700 transition hover:bg-gray-50"
-        >
-          Send Email Magic Link Instead
-        </button>
 
         <p className="mt-3 text-center text-[11px] text-gray-400">
           Secured by Supabase Auth · Your session stays synced on every device.

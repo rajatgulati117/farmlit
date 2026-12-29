@@ -2,12 +2,17 @@
 
 import React from 'react';
 import { TrendingUp, Zap, Calendar, Wallet } from 'lucide-react';
-import { NEVER_PAYS_BACK_WEEKS } from '@/planner';
 import { useFarmletStore } from '@/store/useFarmletStore';
+import {
+  formatAnnualSavingsRange,
+  formatMonthlySavingsRange,
+  formatPaybackRange,
+} from '@/lib/formatSavings';
 
 export function RoiTracker() {
-  const { plans, selectedPlanId, household } = useFarmletStore();
-  const plan = plans.find((p) => p.id === selectedPlanId) ?? plans[0];
+  const { plans, selectedPlanId, lockedPlanId, household } = useFarmletStore();
+  const plan =
+    plans.find((p) => p.id === (lockedPlanId ?? selectedPlanId)) ?? plans[0];
 
   if (!plan) {
     return (
@@ -18,7 +23,9 @@ export function RoiTracker() {
   }
 
   const { economics } = plan;
-  const neverPaysBack = economics.paybackWeeks >= NEVER_PAYS_BACK_WEEKS;
+  const monthlyRange = formatMonthlySavingsRange(plan);
+  const annualRange = formatAnnualSavingsRange(plan);
+  const paybackText = formatPaybackRange(plan);
 
   const currentWeeklySpend = household.items.reduce(
     (sum, item) => sum + (item.weeklySpendInr ?? 0),
@@ -33,7 +40,8 @@ export function RoiTracker() {
           ₹ Household ROI &amp; Savings
         </h2>
         <p className="mt-0.5 text-xs text-gray-500">
-          Estimated for {household.householdSize}-person household produce spend
+          Estimated range for {household.householdSize}-person household produce
+          spend (harvest &amp; shop prices vary)
         </p>
       </div>
 
@@ -43,12 +51,20 @@ export function RoiTracker() {
             <TrendingUp className="h-3.5 w-3.5" />
             Monthly Net Savings
           </div>
-          <div className="mt-1.5 text-2xl font-bold tracking-tight text-emerald-800">
-            ₹{economics.monthlyNetSavingsInr.toLocaleString('en-IN')}
+          <div
+            className={`mt-1.5 text-base font-bold tracking-tight leading-snug ${
+              monthlyRange.tone === 'negative'
+                ? 'text-rose-700'
+                : monthlyRange.tone === 'mixed'
+                  ? 'text-amber-900'
+                  : 'text-emerald-800'
+            }`}
+          >
+            {monthlyRange.text}
           </div>
           <div className="mt-1 text-[10px] leading-snug text-emerald-700/80">
-            Gross ₹{economics.monthlyGrossSavingsInr} − ₹
-            {economics.monthlyElectricityAndNutrientInr} running cost
+            Nutrients &amp; seeds: ₹{economics.monthlyElectricityAndNutrientInr}/mo
+            (electricity free)
           </div>
         </div>
 
@@ -57,13 +73,11 @@ export function RoiTracker() {
             <Calendar className="h-3.5 w-3.5" />
             Payback Period
           </div>
-          <div className="mt-1.5 text-2xl font-bold tracking-tight text-sky-900">
-            {neverPaysBack ? 'N/A' : `${economics.paybackWeeks} wks`}
+          <div className="mt-1.5 text-base font-bold tracking-tight leading-snug text-sky-900">
+            {paybackText}
           </div>
           <div className="mt-1 text-[10px] leading-snug text-sky-700/80">
-            {neverPaysBack
-              ? 'Does not pay back on current items'
-              : `Setup: ₹${economics.setupCostInr.toLocaleString('en-IN')}`}
+            Setup: ₹{economics.setupCostInr.toLocaleString('en-IN')}
           </div>
         </div>
 
@@ -86,9 +100,14 @@ export function RoiTracker() {
             <Zap className="h-3.5 w-3.5 text-emerald-600" />
             Annual Net Savings
           </div>
-          <div className="mt-1.5 text-lg font-semibold text-emerald-700">
-            ₹{economics.annualNetSavingsInr.toLocaleString('en-IN')}
-            <span className="text-xs font-normal text-emerald-600/70">/yr</span>
+          <div
+            className={`mt-1.5 text-sm font-bold leading-snug ${
+              annualRange.tone === 'negative'
+                ? 'text-rose-700'
+                : 'text-emerald-700'
+            }`}
+          >
+            {annualRange.text}
           </div>
           <div className="mt-1 text-[10px] text-gray-500">
             Covers {plan.coveragePercent}% of growable produce
@@ -109,7 +128,9 @@ export function RoiTracker() {
         <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#f5f6f8]">
           <div
             className="h-full rounded-full bg-emerald-600 transition-all duration-300"
-            style={{ width: `${Math.min(100, Math.max(0, plan.coveragePercent))}%` }}
+            style={{
+              width: `${Math.min(100, Math.max(0, plan.coveragePercent))}%`,
+            }}
           />
         </div>
       </div>
